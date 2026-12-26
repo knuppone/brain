@@ -3,11 +3,17 @@ import type { BrainModel } from './BrainModel';
 import type { LevelContext } from './Level';
 import { useBrain } from '../state/brainState';
 import { useCore } from '../state/store';
+import { FUNCTIONS } from '../content/functions';
 import { areasOf, DEEP, structureById } from '../content/regions';
 
 const OVERVIEW = ['frontal', 'parietal', 'temporal', 'occipital', 'cerebellum', 'medulla'];
 const LEFT_NAMED = new Set(['pallidum', 'hippocampus', 'ventricles', 'accumbens']);
 const SMALL = new Set(['hypothalamus', 'accumbens', 'pallidum', 'midbrain', 'pons']);
+/** one-word names for narrow screens */
+const TINY: Record<string, string> = {
+  m1: 'Motor', premotor: 'Premotor', sma: 'SMA', s1: 'Touch', broca: 'Broca', wernicke: 'Wernicke', auditory: 'Hearing',
+  pfc: 'Prefrontal', ofc: 'Orbitofrontal', ppc: 'Space', mt: 'MT', lo: 'Objects', ffa: 'Faces',
+};
 const SVG = 'http://www.w3.org/2000/svg';
 
 interface Callout {
@@ -43,10 +49,12 @@ export class BrainCallouts {
     const b = useBrain.getState();
     if (!b.labels || b.quizzing) return [];
     if (b.highlight.length) return b.highlight;
+    if (b.paint.length) return b.paint;
     const sel = useCore.getState().selection.brain;
     const s = sel ? structureById.get(sel) : undefined;
     if (s?.kind === 'lobe') return phone ? [s.id] : areasOf(s.id).map((a) => a.id);
     if (s) return [s.id];
+    if (b.look === 'functions' && b.explode < 0.3 && b.cortexOpacity > 0.6) return FUNCTIONS.map((f) => f.id);
     if (b.explode > 0.3) return DEEP.filter((d) => d.kind !== 'fiber' && !(phone && SMALL.has(d.id))).map((d) => d.id);
     if (b.cortexOpacity < 0.6) return DEEP.filter((d) => d.kind === 'deep').map((d) => d.id);
     return phone ? OVERVIEW.slice(0, 4) : OVERVIEW;
@@ -57,7 +65,7 @@ export class BrainCallouts {
     const el = document.createElement('button');
     el.className = 'callout-tag';
     el.style.setProperty('--c', s.color);
-    el.textContent = s.name.replace(/ \(.*\)$/, '');
+    el.textContent = (this.layer.clientWidth <= 860 && TINY[id]) || (FUNCTIONS.find((f) => f.id === id)?.short ?? s.name.replace(/ \(.*\)$/, ''));
     el.onclick = () => useCore.getState().select('brain', id);
     el.onpointerenter = () => useBrain.getState().set({ uiHover: id });
     el.onpointerleave = () => useBrain.getState().set({ uiHover: null });

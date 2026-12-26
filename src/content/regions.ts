@@ -1,3 +1,5 @@
+import { FUNCTIONS } from './functions';
+
 export type StructureKind = 'lobe' | 'area' | 'deep' | 'stem' | 'cerebellum' | 'fiber';
 
 export interface Structure {
@@ -15,6 +17,10 @@ export interface Structure {
   connects?: string[];
   /** mesh name stems (without hemisphere), e.g. "ctx-precentral" or "sub-thalamus" */
   meshes: string[];
+  /** direction to look from, in scene axes, when it is chosen */
+  from?: [number, number, number];
+  /** lies on the inner face: open the brain to show it */
+  medial?: boolean;
 }
 
 const A = (
@@ -99,7 +105,7 @@ export const LOBES: Structure[] = [
 
 export const AREAS: Structure[] = [
   // ---- frontal
-  A('precentral', 'Primary motor cortex', 'frontal', 'The final command post for voluntary movement.',
+  A('precentral', 'Precentral gyrus (motor cortex)', 'frontal', 'The final command post for voluntary movement.',
     ['Each strip controls a body part on the opposite side.', 'Sends long axons down the spinal cord (corticospinal tract).'],
     'Weakness or paralysis of the opposite side of the body.',
     'The hand and face take up most of it — a distorted body map called the motor homunculus.', ['postcentral', 'putamen', 'pons', 'cerebellum']),
@@ -107,11 +113,11 @@ export const AREAS: Structure[] = [
     ['Contains supplementary motor areas that sequence actions.', 'Supports working memory and self-awareness.'],
     'Slowed initiation of movement and speech.',
     'Stimulating part of it during surgery has made patients burst out laughing.', ['precentral', 'caudate']),
-  A('rostralmiddlefrontal', 'Dorsolateral prefrontal cortex', 'frontal', 'The brain\'s workbench for reasoning.',
+  A('rostralmiddlefrontal', 'Middle frontal gyrus, front part', 'frontal', 'The brain\'s workbench for reasoning.',
     ['Keeps information in mind and manipulates it (working memory).', 'Plans, sets rules and switches between tasks.'],
     'Poor planning, distractibility and rigid thinking.',
     'It is especially vulnerable to sleep loss and stress — which is why tired decisions are worse.', ['caudate', 'thalamus', 'superiorparietal']),
-  A('caudalmiddlefrontal', 'Premotor & frontal eye field', 'frontal', 'Prepares movements and aims the eyes.',
+  A('caudalmiddlefrontal', 'Middle frontal gyrus, back part', 'frontal', 'Prepares movements and aims the eyes.',
     ['Selects movements based on what you see.', 'The frontal eye field directs voluntary gaze.'],
     'Clumsy sequencing and difficulty looking toward the opposite side.',
     'Mirror-like neurons here respond both when you act and when you watch someone else act.', ['precentral', 'superiorparietal']),
@@ -144,7 +150,7 @@ export const AREAS: Structure[] = [
     'Difficulty multitasking and planning ahead.',
     'It has expanded more in humans, relative to other apes, than almost any other region.', ['rostralmiddlefrontal', 'medialorbitofrontal']),
   // ---- parietal
-  A('postcentral', 'Primary somatosensory cortex', 'parietal', 'Where touch arrives.',
+  A('postcentral', 'Postcentral gyrus (touch cortex)', 'parietal', 'Where touch arrives.',
     ['Maps touch, pressure, temperature and pain for the opposite body side.', 'Tracks where your limbs are (proprioception).'],
     'Numbness and loss of fine touch on the opposite side.',
     'After an amputation its map reorganises — touching the face can be felt in the missing hand.', ['precentral', 'thalamus', 'superiorparietal']),
@@ -169,7 +175,7 @@ export const AREAS: Structure[] = [
     ['Analyses pitch, rhythm and speech sounds.', 'Its rear part (Wernicke\'s area, left) supports language comprehension.'],
     'Wernicke\'s aphasia: fluent but meaningless speech and poor understanding.',
     'It responds to speech even in sleeping newborns.', ['transversetemporal', 'parsopercularis', 'supramarginal']),
-  A('transversetemporal', 'Primary auditory cortex (Heschl\'s gyrus)', 'temporal', 'The first cortical stop for sound.',
+  A('transversetemporal', 'Heschl\'s gyrus (auditory cortex)', 'temporal', 'The first cortical stop for sound.',
     ['Organised by pitch, like a piano keyboard (tonotopy).', 'Receives input from the ears via the thalamus.'],
     'Difficulty discriminating sounds; damage on both sides can cause cortical deafness.',
     'Musicians tend to have noticeably more grey matter here.', ['superiortemporal', 'thalamus']),
@@ -202,7 +208,7 @@ export const AREAS: Structure[] = [
     'Semantic dementia: gradual loss of what things and words mean.',
     'It stores the link between a face and everything you know about that person.', ['amygdala', 'medialorbitofrontal']),
   // ---- occipital
-  A('pericalcarine', 'Primary visual cortex (V1)', 'occipital', 'Where seeing begins in the cortex.',
+  A('pericalcarine', 'Calcarine cortex (V1)', 'occipital', 'Where seeing begins in the cortex.',
     ['Holds a precise map of the visual field.', 'Detects edges and their orientation.'],
     'A blind patch in the matching part of the visual field.',
     'Half of it is devoted to the central 10° of vision — the part you are reading with now.', ['thalamus', 'lingual', 'cuneus', 'lateraloccipital']),
@@ -374,7 +380,7 @@ for (const lobe of LOBES) {
   lobe.meshes = kids.flatMap((k) => k.meshes);
 }
 
-export const STRUCTURES: Structure[] = [...LOBES, ...AREAS, ...DEEP];
+export const STRUCTURES: Structure[] = [...LOBES, ...AREAS, ...DEEP, ...FUNCTIONS];
 export const structureById = new Map(STRUCTURES.map((s) => [s.id, s]));
 export const areasOf = (lobeId: string) => AREAS.filter((a) => a.parent === lobeId);
 

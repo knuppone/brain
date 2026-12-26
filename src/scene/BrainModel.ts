@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { AREAS, DEEP, LOBES, structureById, type Structure } from '../content/regions';
+import { FUNCTIONS, isFunction } from '../content/functions';
 import { onTheme, setGlowBlend } from './theme3d';
 import { addFolia, CortexPaint, createCortexDepthMaterial, createCortexMaterial, REGION_SLOTS } from './CortexMaterial';
 
@@ -20,7 +21,7 @@ export function loadGLB(file: string): Promise<THREE.Group> {
 
 export type Granularity = 'lobes' | 'areas';
 /** how the cortex is painted at rest: natural tissue, or the colour map by lobe / by area */
-export type Look = 'natural' | 'lobes' | 'areas';
+export type Look = 'natural' | 'lobes' | 'functions' | 'areas';
 export type ClipAxis = 'none' | 'sagittal' | 'coronal' | 'axial';
 
 export interface BrainView {
@@ -32,6 +33,8 @@ export interface BrainView {
   isolated: string | null;
   /** structure ids lit up together (scenarios, find-it feedback), in addition to the selection */
   highlight: string[];
+  /** structures coloured in place without fading the rest */
+  paint: string[];
   selected: string | null;
   hovered: string | null;
   /** 0 = invisible cortex, 1 = solid */
@@ -49,7 +52,7 @@ export interface BrainView {
 }
 
 const DEFAULT_VIEW: BrainView = {
-  look: 'natural', granularity: 'lobes', hidden: [], isolated: null, highlight: [], selected: null, hovered: null, cortexOpacity: 1, showLeft: true, showRight: true,
+  look: 'natural', granularity: 'lobes', hidden: [], isolated: null, highlight: [], paint: [], selected: null, hovered: null, cortexOpacity: 1, showLeft: true, showRight: true,
   explode: 0, clipAxis: 'none', clipPos: 0, glass: false, lit: [],
 };
 
@@ -93,9 +96,15 @@ const APARC = [
   'supramarginal', 'frontalpole', 'temporalpole', 'transversetemporal', 'insula',
 ];
 
+/** functional areas use the region slots after the anatomical ones */
+const FN0 = APARC.length;
+const REGIONS = FN0 + FUNCTIONS.length;
+
 interface CortexHemi {
-  /** region id per triangle corner (3 per triangle, non-indexed order) */
+  /** region id per triangle corner (3 per triangle, non-indexed order), for the label set in use */
   cornerRegion: Uint8Array;
+  /** both label sets: by anatomy, and by function (falling back to anatomy where no function is mapped) */
+  sets: { anatomy: Uint8Array; functions: Uint8Array };
   /** per region: centroid, bounding box and a surface anchor (point + outward normal) */
   regions: { box: THREE.Box3; anchor: THREE.Vector3; normal: THREE.Vector3; count: number }[];
 }
@@ -207,6 +216,7 @@ export class BrainModel {
       this.regionArea[r] = area;
       this.regionLobe[r] = area?.kind === 'area' ? structureById.get(area.parent!) : undefined;
     });
+    FUNCTIONS.forEach((f, i) => { this.regionArea[FN0 + i] = f; this.regionLobe[FN0 + i] = structureById.get(f.parent!); });
 
     for (const mesh of meshes) {
       const name = (mesh.name || mesh.parent?.name || '').replace(/_\d+$/, '');
@@ -331,6 +341,7 @@ export class BrainModel {
     const bary = new Float32Array(tris * 9);
     const shade = new Float32Array(tris * 6);
     const cornerRegion = new Uint8Array(tris * 3);
+    const cornerFunction = new Uint8Array(tris * 3);
     const vertexRegion = new Uint8Array(pos.count);
     const scale = col.normalized ? 255 : 1;
     for (let i = 0; i < pos.count; i++) vertexRegion[i] = Math.round(col.getX(i) * scale);
@@ -347,6 +358,8 @@ export class BrainModel {
         shade[t * 6 + k * 2] = col.getY(i) * shadeScale;
         shade[t * 6 + k * 2 + 1] = col.getZ(i) * shadeScale;
         cornerRegion[t * 3 + k] = r[k];
+        const fn = Math.round(col.getW(i) * scale);
+        cornerFunction[t * 3 + k] = fn > 0 && fn <= FUNCTIONS.length ? FN0 + fn - 1 : r[k];
       }
     }
     const geometry = new THREE.BufferGeometry();
@@ -361,12 +374,13 @@ export class BrainModel {
     // per-region bookkeeping, plus an invisible sub-mesh per region so other code can still
     // look regions up by name ("ctx-lh-precentral") and sample points on them
     const info: CortexHemi['regions'] = [];
-    for (let r = 0; r < APARC.length; r++) {
+    for (let r = 0; r < REGIONS; r++) {
+      const corners = r < FN0 ? cornerRegion : cornerFunction;
       const remap = new Map<number, number>();
       const rp: number[] = [], rn: number[] = [], ri: number[] = [];
       const box = new THREE.Box3();
       for (let t = 0; t < tris; t++) {
-        if (cornerRegion[t * 3] !== r) continue;
+        if (corners[t * 3] !== r) continue;
         for (let k = 0; k < 3; k++) {
           const i = index.getX(t * 3 + k);
           let j = remap.get(i);
@@ -388,7 +402,7 @@ export class BrainModel {
       sub.setIndex(ri);
       sub.computeBoundingBox();
       const proxy = new THREE.Mesh(sub);
-      proxy.name = `ctx-${hemi}-${APARC[r]}`;
+      proxy.name = r < FN0 ? `ctx-${hemi}-${APARC[r]}` : `fn-${hemi}-${FUNCTIONS[r - FN0].id}`;
       proxy.visible = false;
       proxy.raycast = () => {};
       this.solids.push({ mesh: proxy, region: r, hemi });
@@ -404,7 +418,7 @@ export class BrainModel {
       centroid: geometry.boundingBox!.getCenter(new THREE.Vector3()),
       explodeDir: new THREE.Vector3(),
       targetColor: new THREE.Color(1, 1, 1), targetOpacity: 1, targetEmissive: 0, targetOffset: new THREE.Vector3(),
-      ctx: { cornerRegion, regions: info },
+      ctx: { cornerRegion, sets: { anatomy: cornerRegion, functions: cornerFunction }, regions: info },
     };
     const cap = new THREE.Mesh(
       geometry,
@@ -431,6 +445,7 @@ export class BrainModel {
     if (!s) return [];
     const out: number[] = [];
     APARC.forEach((name, r) => { if (s.meshes.includes(`ctx-${name}`)) out.push(r); });
+    FUNCTIONS.forEach((f, i) => { if (f.id === id) out.push(FN0 + i); });
     return out;
   }
 
@@ -583,7 +598,8 @@ export class BrainModel {
   /** structure a cortex region belongs to at the current granularity */
   private regionStructure(r: number): Structure | undefined {
     const lobe = this.regionLobe[r];
-    return lobe && this.view.granularity === 'lobes' ? lobe : this.regionArea[r];
+    if (r >= FN0) return this.regionArea[r];
+    return lobe && (this.view.granularity === 'lobes' || this.functionsOn) ? lobe : this.regionArea[r];
   }
 
   pick(ray: THREE.Raycaster): { id: string; point: THREE.Vector3 } | null {
@@ -613,11 +629,56 @@ export class BrainModel {
     return fallback;
   }
 
+  /** true while the cortex is divided by function rather than by anatomy */
+  private functionsOn = false;
+
+  /** switch every hemisphere to the label set that can show what is being asked for */
+  private chooseLabels(focus: Set<string>) {
+    const v = this.view;
+    const asked = [...focus, v.hovered, v.isolated, ...v.hidden].filter((x): x is string => !!x);
+    const on = asked.some(isFunction) || (v.look === 'functions' && !asked.some((id) => structureById.get(id)?.kind === 'area'));
+    if (on === this.functionsOn) return;
+    this.functionsOn = on;
+    for (const p of this.parts) {
+      if (!p.ctx) continue;
+      const src = p.ctx.cornerRegion = on ? p.ctx.sets.functions : p.ctx.sets.anatomy;
+      const attr = p.mesh.geometry.attributes.aRegions as THREE.BufferAttribute;
+      const out = attr.array as Float32Array;
+      for (let t = 0; t < src.length; t += 3) for (let k = 0; k < 9; k++) out[t * 3 + k] = src[t + (k % 3)];
+      attr.needsUpdate = true;
+    }
+  }
+
+  /** the point of a cortical area closest to a target, preferring the top of a fold over a groove */
+  pointOn(id: string, hemi: 'lh' | 'rh', target: THREE.Vector3): THREE.Vector3 | null {
+    let best = Infinity;
+    const out = new THREE.Vector3(), v = new THREE.Vector3(), n = new THREE.Vector3();
+    for (const r of this.regionsOf(id)) {
+      const g = this.regionProxy.get(`${hemi}-${r}`);
+      if (!g) continue;
+      const a = g.attributes.position, b = g.attributes.normal;
+      for (let i = 0; i < a.count; i++) {
+        v.fromBufferAttribute(a, i);
+        const d = v.distanceToSquared(target) + (1 - n.fromBufferAttribute(b, i).dot(v.clone().sub(this.center).normalize())) * 0.12;
+        if (d < best) { best = d; out.copy(v); }
+      }
+    }
+    return best < Infinity ? out : null;
+  }
+
+  /** glowing points on the cortex */
+  setSpots(spots: { at: [number, number, number]; r: number }[], color: string) {
+    const u = this.paint.uniforms;
+    u.uSpotColor.value.set(color);
+    u.uSpots.value.forEach((s, i) => (spots[i] ? s.set(...spots[i].at, spots[i].r) : s.set(0, 0, 0, 0)));
+  }
+
   private refresh(immediate = false) {
     const v = this.view;
-    const focusIds = new Set<string>(v.highlight);
+    const focusIds = new Set<string>([...v.highlight, ...v.paint]);
     if (v.selected) focusIds.add(v.selected);
     const focusParts = new Set([...focusIds].flatMap((id) => this.partsOf(id)));
+    this.chooseLabels(focusIds);
     const hovParts = new Set(v.hovered ? this.partsOf(v.hovered) : []);
     const hasFocus = focusIds.size > 0;
     // a deep structure in focus: fade the cortex to a ghost so it can be seen
@@ -647,25 +708,27 @@ export class BrainModel {
     // ---- cortex: one paint entry per atlas region
     const T = this.paintTarget;
     let ghost = false;
-    for (let r = 0; r < APARC.length; r++) {
+    const plain = v.look === 'natural' || (v.look === 'functions' && !this.functionsOn);
+    for (let r = 0; r < REGIONS; r++) {
       const area = this.regionArea[r], lobe = this.regionLobe[r];
       const inFocus = (!!area && focusIds.has(area.id)) || (!!lobe && focusIds.has(lobe.id));
       const hovered = !!v.hovered && (area?.id === v.hovered || lobe?.id === v.hovered);
       // colour: an area in focus shows its own colour, otherwise follow the chosen map
-      const byArea = (!!area && focusIds.has(area.id)) || (hovered && area?.id === v.hovered) || v.look === 'areas' || !lobe;
+      const byArea = (!!area && focusIds.has(area.id)) || (hovered && area?.id === v.hovered) || v.look === 'areas' || (v.look === 'functions' && r >= FN0) || !lobe;
       tmpC.set((byArea ? area?.color : lobe?.color) ?? '#cfc7bd');
-      let strength = v.look === 'natural' ? 0 : 1;
+      const bare = plain || (v.look === 'functions' && r < FN0);
+      let strength = bare ? 0 : 1;
       if (hovered) strength = Math.max(strength, 0.62);
       if (inFocus) strength = 1;
       // the cut medial face and the corpus callosum are white matter: always pale
-      if (!lobe && !inFocus && !hovered && v.look === 'natural') { tmpC.set('#eadfd2'); strength = 0.78; }
+      if (!lobe && !inFocus && !hovered && bare) { tmpC.set('#eadfd2'); strength = 0.78; }
       // region 0 is the atlas's blank inner wall: leave it open so the deep structures show from inside
       const visible = r === 0 ? false : lobe ? shown(lobe) && shown(area) : shown(area);
       const alpha = focusDeep && !inFocus ? 0.16 : 1;
       if (alpha < 1) ghost = true;
       const o = r * 8;
       T[o] = tmpC.r; T[o + 1] = tmpC.g; T[o + 2] = tmpC.b; T[o + 3] = strength;
-      T[o + 4] = hasFocus && !inFocus ? (v.look === 'natural' ? 0.4 : 0.78) : 0;
+      T[o + 4] = hasFocus && !inFocus && !(v.paint.length && focusIds.size === v.paint.length) ? (plain ? 0.4 : 0.78) : 0;
       T[o + 5] = visible ? 1 : 0;
       T[o + 6] = alpha;
       T[o + 7] = inFocus || hovered ? 1 : 0;
@@ -705,7 +768,7 @@ export class BrainModel {
         tmpC.set(s?.color ?? '#cfc7bd');
         const inFocus = focusParts.has(p);
         // outside structures share the cortex's tissue tone until the colour map is switched on
-        if (v.look === 'natural' && !inFocus && !hovParts.has(p)) {
+        if ((v.look === 'natural' || v.look === 'functions') && !inFocus && !hovParts.has(p)) {
           if (p.stem.startsWith('cb')) tmpC.copy(TISSUE_CB);
           else if (p.stem.startsWith('bs')) tmpC.copy(TISSUE_BS);
           // deep structures keep their colours only when the view is opened up to show them
@@ -775,7 +838,7 @@ export class BrainModel {
     const tint = this.paint.tintData, state = this.paint.stateData;
     let changed = this.paintStale;
     this.paintStale = false;
-    for (let i = 0; i < APARC.length * 8; i++) {
+    for (let i = 0; i < REGIONS * 8; i++) {
       const d = target[i] - now[i];
       if (d === 0) continue;
       // visibility snaps, everything else eases; colours of unpainted regions jump so they never flash
@@ -785,7 +848,7 @@ export class BrainModel {
       changed = true;
     }
     if (changed) {
-      for (let r = 0; r < APARC.length; r++) {
+      for (let r = 0; r < REGIONS; r++) {
         const o = r * 8, q = r * 4;
         tint[q] = now[o] * 255; tint[q + 1] = now[o + 1] * 255; tint[q + 2] = now[o + 2] * 255; tint[q + 3] = now[o + 3] * 255;
         state[q] = now[o + 4] * 255; state[q + 1] = now[o + 5] * 255; state[q + 2] = now[o + 6] * 255; state[q + 3] = now[o + 7] * 255;

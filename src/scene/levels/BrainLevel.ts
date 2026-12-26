@@ -32,6 +32,9 @@ export class BrainLevel extends Level {
   /** true after a double-click drilled from a lobe into its areas */
   private drilled = false;
 
+  /** the loaded brain, for features that need points on its surface */
+  get model() { return this.brain; }
+
   protected async load() {
     this.brain = await BrainModel.load((p) => this.ctx.progress(p));
     this.callouts = new BrainCallouts(this.brain, this.ctx);
@@ -156,16 +159,17 @@ export class BrainLevel extends Level {
     let selected = useCore.getState().selection.brain;
     // clicks pick areas when the area map is on or an area is selected, lobes otherwise
     const s = selected ? structureById.get(selected) : undefined;
-    const granularity = b.quizzing ? b.quizzing : s?.kind === 'area' || (b.look === 'areas' && s?.kind !== 'lobe') ? 'areas' : s?.kind === 'lobe' || !this.drilled ? 'lobes' : 'areas';
+    const granularity = b.quizzing ? b.quizzing : s?.kind === 'area' || ((b.look === 'areas' || b.look === 'functions') && s?.kind !== 'lobe') ? 'areas' : s?.kind === 'lobe' || !this.drilled ? 'lobes' : 'areas';
     if (!s) this.drilled = false;
     if (granularity !== b.granularity) {
       useBrain.getState().set({ granularity });
       return;
     }
+    this.brain.setSpots(b.spots, b.spotColor);
     this.brain.setView({
       look: b.look, granularity, selected, hovered: this.hovered ?? b.uiHover, cortexOpacity: b.cortexOpacity, showLeft: b.showLeft,
       showRight: b.showRight, explode: b.explode, clipAxis: b.clipAxis, clipPos: b.clipPos, glass: false,
-      hidden: b.hidden, isolated: b.isolated, highlight: b.highlight, lit: [],
+      hidden: b.hidden, isolated: b.isolated, highlight: b.highlight, paint: b.paint, lit: [],
     });
   }
 
@@ -185,7 +189,7 @@ export class BrainLevel extends Level {
     if (!s) return;
     const c = this.brain.centroidOf(id, 'rh');
     const cortical = s.kind === 'area' || s.kind === 'fiber' || s.id === 'cingulate';
-    const medial = cortical && Math.abs(c.x) < 1.9;
+    const medial = s.medial ?? (cortical && !s.from && Math.abs(c.x) < 1.9);
     if (medial && b.showLeft && b.showRight && b.clipAxis === 'none') {
       // medial surfaces face the midline: hide the left hemisphere to look at the right one's inner face
       b.set({ showLeft: false });
@@ -197,7 +201,8 @@ export class BrainLevel extends Level {
     const r = Math.max(this.brain.radiusOf(id), 2.5);
     const dist = THREE.MathUtils.clamp(r * 5, 32, 60);
     let dir: THREE.Vector3;
-    if (medial) dir = new THREE.Vector3(1, 0.18, 0.12);
+    if (s.from) dir = new THREE.Vector3(...s.from);
+    else if (medial) dir = new THREE.Vector3(1, 0.18, 0.12);
     else if (cortical || s.kind === 'lobe') {
       const lc = this.brain.centroidOf(id, 'lh');
       dir = lc.clone().sub(this.brain.center);
@@ -235,7 +240,7 @@ export class BrainLevel extends Level {
 
   onClick(ray: THREE.Raycaster) {
     const hit = this.brain.pick(ray);
-    if (brainPick.handler?.(hit?.id ?? null)) return;
+    if (brainPick.handler?.(hit?.id ?? null, hit?.point)) return;
     const cur = useCore.getState().selection.brain;
     this.clickSelected = true;
     const next = hit?.id ?? null;

@@ -192,6 +192,56 @@ def grow_folds(m, groove, seed, wavelength=12.5, steps=90):
     return u
 
 
+# order matters: src/content/functions.ts lists the same areas in the same order
+FUNCTIONAL = ["none", "m1", "premotor", "sma", "s1", "v1", "v2", "v3", "v4", "mt", "lo", "ffa", "auditory",
+              "wernicke", "broca", "pfc", "ofc", "ppc"]
+
+
+def functional_areas(V, lab, calcarine):
+    """Areas by job, for the left hemisphere (MNI mm).
+
+    M1, S1 and the language areas follow the anatomical atlas. The early visual areas are laid
+    out by rule: V1 lines the calcarine sulcus, V2 and V3 are bands around it. V4, MT, the
+    object and face areas are patches at typical published positions. Typical, not exact.
+    """
+    from scipy.spatial import cKDTree
+    x, y, z = -V[:, 0], V[:, 1], V[:, 2]  # x = distance from the midline
+    f = np.zeros(len(V), int)
+    ids = {n: i for i, n in enumerate(FUNCTIONAL)}
+    is_ = lambda *names: np.isin(lab, [APARC.index(n) for n in names])
+
+    def put(name, where):
+        f[where] = ids[name]
+
+    def near(px, py, pz, r):
+        return np.sqrt((x - px) ** 2 + (y - py) ** 2 + (z - pz) ** 2) < r
+
+    sf = is_("superiorfrontal")
+    put("pfc", is_("rostralmiddlefrontal", "frontalpole") | (sf & (y > 14)))
+    put("ofc", is_("lateralorbitofrontal", "medialorbitofrontal", "parsorbitalis"))
+    put("premotor", is_("caudalmiddlefrontal") | (sf & (y <= 14) & (x > 13)))
+    put("sma", sf & (y <= 14) & (x <= 13))
+    put("m1", is_("precentral") | (is_("paracentral") & (y > -32)))
+    put("s1", is_("postcentral") | (is_("paracentral") & (y <= -32)))
+    put("broca", is_("parsopercularis", "parstriangularis"))
+    put("ppc", is_("superiorparietal"))
+    st = is_("superiortemporal", "transversetemporal", "bankssts")
+    put("auditory", st & (y > -32) & (y < -4) & (z > -4))
+    put("wernicke", (st | is_("supramarginal")) & (y <= -32) & (z < 24))
+    occ = is_("pericalcarine", "cuneus", "lingual", "lateraloccipital", "fusiform", "precuneus", "superiorparietal")
+    put("lo", is_("lateraloccipital", "inferiortemporal", "inferiorparietal", "middletemporal") & near(44, -78, -4, 15))
+    put("ffa", is_("fusiform", "inferiortemporal") & near(39, -52, -21, 13))
+    put("v4", occ & (z < 2) & near(28, -74, -13, 13))
+    d = cKDTree(calcarine).query(V)[0]
+    back = occ & (y < -52)
+    put("v3", back & (d < 20) & (f != ids["v4"]))
+    put("v2", back & (d < 13.5))
+    put("v1", back & (d < 6.5))
+    put("mt", near(47, -69, 5, 10))
+    f[np.isin(lab, [0, 4])] = 0
+    return f
+
+
 def build_cortex():
     """One mesh per hemisphere, re-sculpted from the FreeSurfer pial surface.
 
@@ -201,7 +251,8 @@ def build_cortex():
     The secondary folds are therefore illustrative; lobes, areas and main sulci are not.
 
     Per-vertex data is packed into the colour attribute for the cortex shader:
-      R = region id (0-35) / 255, G = groove depth (0-1), B = crown height (0-1).
+      R = region id (0-35) / 255, G = groove depth (0-1), B = crown height (0-1),
+      A = functional area (index into FUNCTIONAL, 0 = none).
     """
     BURIED = 250  # vertices left on the envelope (about 1.6 cm2)
     print("cortex")
@@ -229,6 +280,10 @@ def build_cortex():
     arch = (cKDTree(cingulate).query(V)[0] < 8.5) & (V[:, 2] > -4)
     lab[wall] = np.where(arch[wall], 4, 0)
     area = np.bincount(lab, minlength=len(APARC))
+    func = functional_areas(V, lab, v_full[lab_full == 21])
+    for _ in range(14):
+        func = (A @ np.eye(len(FUNCTIONAL))[func]).argmax(axis=1)
+    print("   functional areas (vertices):", dict(zip(FUNCTIONAL, np.bincount(func, minlength=len(FUNCTIONAL)).tolist())))
     groove = np.clip((smooth_scalar(dist, F, n, 3) - 1.2) / 3.0, 0, 1)
     medial = np.clip(smooth_scalar(np.isin(lab, [0, 4]).astype(float), F, n, 14) * 1.4, 0, 1)
     out, centroids = [], {}
@@ -243,7 +298,7 @@ def build_cortex():
         col[:, 0] = lab[k]
         col[:, 1] = np.clip(depth[k] / 7.0, 0, 1) * 255
         col[:, 2] = np.where(medial[k] > 0.5, 0.75, crown[k]) * 255
-        col[:, 3] = 255
+        col[:, 3] = func[k]
         flip_x = hemi == "rh"
         if flip_x:
             dv = dv * [-1, 1, 1]

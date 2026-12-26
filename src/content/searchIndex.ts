@@ -10,10 +10,12 @@ export interface SearchEntry {
   id: string;
   name: string;
   tagline: string;
+  /** other names it should be found by */
+  aka?: string[];
 }
 
-const from = (level: LevelId, items: { id: string; name: string; tagline: string }[]): SearchEntry[] =>
-  items.map(({ id, name, tagline }) => ({ level, id, name, tagline }));
+const from = (level: LevelId, items: { id: string; name: string; tagline: string; aka?: string[] }[]): SearchEntry[] =>
+  items.map(({ id, name, tagline, aka }) => ({ level, id, name, tagline, aka }));
 
 export const SEARCH_INDEX: SearchEntry[] = [
   ...from('brain', STRUCTURES),
@@ -30,10 +32,12 @@ export function search(query: string, limit = 12): SearchEntry[] {
   const scored: [number, SearchEntry][] = [];
   for (const e of SEARCH_INDEX) {
     const name = e.name.toLowerCase();
-    const hay = `${name} ${e.tagline.toLowerCase()} ${e.id}`;
+    const aka = e.aka ?? [];
+    const hay = `${name} ${e.tagline.toLowerCase()} ${e.id} ${aka.join(' ')}`;
     if (!words.every((w) => hay.includes(w))) continue;
     let score = 0;
-    if (name === q) score += 100;
+    if (name === q || aka.includes(q)) score += 100;
+    if (e.aka) score += 8;
     if (name.startsWith(q)) score += 50;
     if (name.includes(q)) score += 20;
     if (new RegExp(`\\b${words[0].replace(/[^a-z0-9]/g, '')}`).test(name)) score += 10;

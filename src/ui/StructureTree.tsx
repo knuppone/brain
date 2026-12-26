@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useCore } from '../state/store';
 import { useBrain } from '../state/brainState';
 import { areasOf, DEEP, LOBES, type Structure } from '../content/regions';
+import { BORDERS_NOTE, FUNCTION_GROUPS, functionsIn } from '../content/functions';
 
 const GROUPS = ['Diencephalon', 'Limbic system', 'Basal ganglia', 'Hindbrain', 'Brainstem', 'White matter', 'Fluid spaces'];
 
@@ -53,14 +54,30 @@ function Node({ s, depth, children }: { s: Structure; depth: number; children?: 
 
 /** every structure of the brain as a collapsible list: select, hide, or show alone */
 export function StructureTree() {
+  const [by, setBy] = useState<'job' | 'lobe'>(() => { const l = useBrain.getState().look; return l === 'lobes' || l === 'areas' ? 'lobe' : 'job'; });
+  // the list and the colours on the brain tell the same story
+  const sort = (v: 'job' | 'lobe') => { setBy(v); useBrain.getState().set({ look: v === 'job' ? 'functions' : 'lobes' }); };
   const dirty = useBrain((b) => b.hidden.length > 0 || !!b.isolated);
   return (
     <div className="tree">
       <div className="tree-head">
-        <h3>Cerebral cortex</h3>
+        <div className="seg wide" role="radiogroup" aria-label="Group the cortex">
+          <button role="radio" aria-checked={by === 'job'} className={by === 'job' ? 'on' : ''} onClick={() => sort('job')}>Cortex by function</button>
+          <button role="radio" aria-checked={by === 'lobe'} className={by === 'lobe' ? 'on' : ''} onClick={() => sort('lobe')}>By lobe</button>
+        </div>
         {dirty && <button className="tree-reset" onClick={() => useBrain.getState().set({ hidden: [], isolated: null })}>Show all</button>}
       </div>
-      {LOBES.map((l) => <Node key={l.id} s={l} depth={0} children={areasOf(l.id)} />)}
+      {by === 'lobe' ? LOBES.map((l) => <Node key={l.id} s={l} depth={0} children={areasOf(l.id)} />) : (
+        <>
+          {FUNCTION_GROUPS.map((g) => (
+            <div key={g.id}>
+              <div className="tree-head"><h3>{g.name}</h3></div>
+              {functionsIn(g.id).map((f) => <Node key={f.id} s={f} depth={0} />)}
+            </div>
+          ))}
+          <p className="hint">{BORDERS_NOTE}</p>
+        </>
+      )}
       {GROUPS.map((g) => {
         const items = DEEP.filter((d) => d.parent === g);
         if (!items.length) return null;

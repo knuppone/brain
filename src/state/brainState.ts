@@ -18,6 +18,11 @@ interface BrainState {
   uiHover: string | null;
   /** name callouts on the brain */
   labels: boolean;
+  /** structures coloured in place, without fading the rest (body map) */
+  paint: string[];
+  /** glowing points on the cortex: x, y, z, radius in scene cm */
+  spots: { at: [number, number, number]; r: number }[];
+  spotColor: string;
   cortexOpacity: number;
   showLeft: boolean;
   showRight: boolean;
@@ -45,6 +50,9 @@ export const useBrain = create<BrainState>((set, get) => ({
   highlight: [],
   uiHover: null,
   labels: true,
+  paint: [],
+  spots: [],
+  spotColor: '#fff3c4',
   cortexOpacity: 1,
   showLeft: true,
   showRight: true,
@@ -64,7 +72,7 @@ export const useBrain = create<BrainState>((set, get) => ({
  * A feature can take over clicks on the brain (the find-it challenge does): while `handler`
  * is set, each click is offered to it first, and returning true swallows the click.
  */
-export const brainPick: { handler: ((id: string | null) => boolean) | null } = { handler: null };
+export const brainPick: { handler: ((id: string | null, point?: { x: number; y: number; z: number }) => boolean) | null } = { handler: null };
 
 /** live camera orientation of the Brain level, for interface widgets that mirror it */
 export const brainCamera = { quaternion: { x: 0, y: 0, z: 0, w: 1 }, active: false };

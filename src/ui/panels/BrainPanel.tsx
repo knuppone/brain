@@ -4,6 +4,7 @@ import { useBrain } from '../../state/brainState';
 import { StructureTree } from '../StructureTree';
 import { ScenarioPanel } from '../ScenarioPanel';
 import { useState } from 'react';
+import { BORDERS_NOTE, FUNCTION_GROUPS, FUNCTIONS } from '../../content/functions';
 import { areasOf, DEEP, LOBES, structureById } from '../../content/regions';
 import { Bullets, Callout, Chip, DiveCTA, Divider, Header, Row, Section, Segmented, Slider, Toggle } from '../kit';
 
@@ -17,15 +18,17 @@ export function BrainPanel() {
   if (s) {
     const parent = s.kind === 'area' ? structureById.get(s.parent!) : null;
     const kids = s.kind === 'lobe' ? areasOf(s.id) : [];
-    const eyebrow =
+    const fn = FUNCTIONS.find((f) => f.id === s.id);
+    const eyebrow = fn ? `${FUNCTION_GROUPS.find((g) => g.id === fn.group)!.name} · ${parent!.name}` :
       s.kind === 'lobe' ? 'Cortex · lobe' : s.kind === 'area' ? `${parent?.name ?? 'Cortex'} · area` : s.parent ?? 'Structure';
     return (
       <>
         <Header eyebrow={eyebrow} color={s.color} title={s.name} lede={s.tagline}
-          onBack={() => pick(parent ? parent.id : null)} backLabel={parent ? parent.name : 'All structures'} />
+          onBack={() => pick(fn ? null : parent ? parent.id : null)} backLabel={fn ? 'All areas' : parent ? parent.name : 'All structures'} />
         <Section title="What it does"><Bullets items={s.does} /></Section>
         <Section title="If it is damaged"><Callout kind="warn" label="Clinical clue">{s.damage}</Callout></Section>
         <Section title="Remember this"><Callout kind="fact" label="Did you know">{s.fact}</Callout></Section>
+        {fn && <p className="hint">{BORDERS_NOTE}</p>}
         {kids.length > 0 && (
           <Section title={`Areas inside the ${s.name.toLowerCase()}`}>
             <div className="chips">
@@ -81,7 +84,7 @@ export function BrainDock() {
   return (
     <>
       <Segmented label="Look" value={b.look} onChange={(v) => b.set({ look: v })}
-        options={[{ id: 'natural', label: 'Natural' }, { id: 'lobes', label: 'Lobes' }, { id: 'areas', label: 'Areas' }]} />
+        options={[{ id: 'natural', label: 'Natural' }, { id: 'functions', label: 'Functions' }, { id: 'lobes', label: 'Lobes' }, { id: 'areas', label: 'Areas' }]} />
       <Divider />
       <Toggle label="Labels" on={b.labels} onChange={(v) => b.set({ labels: v })} />
       <Slider label="See inside" value={1 - b.cortexOpacity} onChange={(v) => b.set({ cortexOpacity: 1 - v })} />

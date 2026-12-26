@@ -24,6 +24,8 @@ export class CortexPaint {
     uOutline: { value: new THREE.Color('#ffffff') },
     uVessel: { value: new THREE.Color('#8e2226') },
     uSeam: { value: 0.0 },
+    uSpots: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uSpotColor: { value: new THREE.Color('#fff3c4') },
     uPulse: { value: 0.0 },
     uRim: { value: 0.22 },
     uRimColor: { value: new THREE.Color('#ffe9df') },
@@ -92,7 +94,8 @@ export function createCortexMaterial(paint: CortexPaint, clipPlane: THREE.Plane)
         uniform sampler2D uTint; uniform sampler2D uState;
         uniform vec3 uGyrus; uniform vec3 uSulcus; uniform vec3 uMuted; uniform vec3 uOutline;
         uniform float uSeam; uniform float uPulse; uniform float uRim; uniform vec3 uRimColor;
-        uniform vec3 uVessel;
+        uniform vec3 uVessel; uniform vec4 uSpots[6]; uniform vec3 uSpotColor;
+        float cxSpot = 0.0;
         varying vec3 vRegions; varying vec3 vBary; varying vec2 vShade; varying vec3 vObj;
         ${NOISE_GLSL}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
@@ -131,6 +134,11 @@ export function createCortexMaterial(paint: CortexPaint, clipPlane: THREE.Plane)
           // bright outline around hovered / selected regions
           float edge = abs(cxS1.a - cxS2.a);
           col = mix(col, uOutline, line * edge * 0.3);
+          for (int i = 0; i < 6; i++) {
+            float sr = uSpots[i].w;
+            if (sr > 0.0) cxSpot = max(cxSpot, 1.0 - smoothstep(sr * 0.55, sr, distance(vObj, uSpots[i].xyz)));
+          }
+          col = mix(col, uSpotColor, cxSpot * 0.85);
           diffuseColor.rgb = col;
           diffuseColor.a *= mix(cxS2.b, cxS1.b, w);
         }`)
@@ -160,7 +168,8 @@ export function createCortexMaterial(paint: CortexPaint, clipPlane: THREE.Plane)
         #endif`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += smoothstep(0.3, 0.8, vShade.y) * uRimColor * uRim * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
-        totalEmissiveRadiance += diffuseColor.rgb * cxS1.a * uPulse;`);
+        totalEmissiveRadiance += diffuseColor.rgb * cxS1.a * uPulse;
+        totalEmissiveRadiance += uSpotColor * cxSpot * 0.55;`);
   };
   return m;
 }
