@@ -3,13 +3,15 @@ import { SCENARIOS } from '../content/scenarios';
 import { useBrain } from '../state/brainState';
 import { useCore } from '../state/store';
 import { startFindIt } from './FindIt';
+import { openLab } from './Labs';
+import { openMixer } from './Mixer';
 import { tap } from './touch';
 
 export function startScenario(id: string) {
   useCore.getState().select('brain', null);
   // on a phone the sheet would cover the show
   if (window.innerWidth <= 860) useCore.getState().set({ panelOpen: false });
-  useBrain.getState().set({ scenario: { id, step: 0, playing: true }, explode: 0, clipAxis: 'none', hidden: [], isolated: null, showLeft: true, showRight: true });
+  useBrain.getState().set({ lab: null, paint: [], spots: [], scenario: { id, step: 0, playing: true }, explode: 0, clipAxis: 'none', hidden: [], isolated: null, showLeft: true, showRight: true });
 }
 
 /** cards for the everyday moments, plus the way into the find-it game */
@@ -17,6 +19,19 @@ export function ScenarioPanel() {
   const active = useBrain((b) => b.scenario?.id);
   return (
     <div className="moments">
+      <h3>Try it yourself</h3>
+      <button className="moment" style={{ ['--c' as string]: '#5a8dff' }} onClick={() => openLab('see')}>
+        <span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg></span>
+        <span><b>How you see</b><small>Follow a picture through V1, V2, V4 and MT</small></span>
+      </button>
+      <button className="moment" style={{ ['--c' as string]: '#f0605a' }} onClick={() => openLab('body')}>
+        <span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden><circle cx="12" cy="4.5" r="2.5" /><path d="M12 8v7M5 10l7-1 7 1M8.5 21l3.5-6 3.5 6" /></svg></span>
+        <span><b>Your body on the brain</b><small>Touch a hand, see its motor and touch cortex</small></span>
+      </button>
+      <button className="moment" style={{ ['--c' as string]: '#ffc247' }} onClick={() => { useCore.getState().goTo('systems'); openMixer(); }}>
+        <span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden><path d="M6 3v18M12 3v18M18 3v18" /><circle cx="6" cy="9" r="2.4" fill="var(--bg)" /><circle cx="12" cy="15" r="2.4" fill="var(--bg)" /><circle cx="18" cy="7" r="2.4" fill="var(--bg)" /></svg></span>
+        <span><b>Mix the chemistry</b><small>What if dopamine goes up?</small></span>
+      </button>
       <h3>Your brain, in action</h3>
       {SCENARIOS.map((s) => (
         <button key={s.id} className={`moment ${active === s.id ? 'on' : ''}`} style={{ ['--c' as string]: s.color }} onClick={() => startScenario(s.id)}>

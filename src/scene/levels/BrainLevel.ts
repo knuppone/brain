@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Level, type CameraHome } from '../Level';
 import { BrainModel } from '../BrainModel';
 import { useCore } from '../../state/store';
-import { brainCamera, brainPick, useBrain, type ViewPreset } from '../../state/brainState';
+import { brainCamera, brainModel, brainPick, useBrain, type ViewPreset } from '../../state/brainState';
 import { BrainCallouts } from '../BrainCallouts';
 import { onTheme } from '../theme3d';
 import { Studio } from '../studio';
@@ -37,6 +37,7 @@ export class BrainLevel extends Level {
 
   protected async load() {
     this.brain = await BrainModel.load((p) => this.ctx.progress(p));
+    brainModel.current = this.brain;
     this.callouts = new BrainCallouts(this.brain, this.ctx);
     this.studio = new Studio(this.ctx.scene, this.ctx.camera, this.ctx.renderer);
     // a soft pool under the brain grounds it on the stage
@@ -141,7 +142,14 @@ export class BrainLevel extends Level {
     const dirs: Record<ViewPreset, [number, number, number]> = {
       left: [1, 0.06, 0.02], right: [-1, 0.06, 0.02], front: [0.02, 0.05, 1], back: [0.02, 0.1, -1],
       top: [0.01, 1, 0.12], bottom: [0.01, -1, 0.12], inside: [1, 0.12, 0.06], home: [0, 0, 0],
+      v1lh: [-1, 0.14, -0.6], v1rh: [1, 0.14, -0.6],
     };
+    if (name === 'v1lh' || name === 'v1rh') {
+      // V1 lies on the inner face: show one half of the brain and look at it from the middle
+      b.set({ showLeft: name === 'v1lh', showRight: name === 'v1rh' });
+      void this.ctx.flyTo(t.clone().addScaledVector(new THREE.Vector3(...dirs[name]).normalize(), 42), t, 0.9);
+      return;
+    }
     if (name === 'inside') {
       // look at the inner face of the right hemisphere: the left one steps aside
       if (b.showLeft) { b.set({ showLeft: false, showRight: true }); this.autoHid = 'left'; }
@@ -218,7 +226,7 @@ export class BrainLevel extends Level {
   update(dt: number) {
     const core = useCore.getState();
     this.ctx.controls.autoRotate = this.idleSpin && !core.selection.brain && core.tourStep === null
-      && !useBrain.getState().highlight.length;
+      && !useBrain.getState().highlight.length && !useBrain.getState().lab;
     this.ctx.controls.autoRotateSpeed = 0.55;
     this.brain.update(dt);
     this.callouts.update(dt);

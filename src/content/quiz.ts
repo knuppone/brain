@@ -20,6 +20,10 @@ export const QUIZ: QuizQuestion[] = [
     why: 'Broca\'s area assembles speech. Wernicke\'s area damage gives the opposite picture: fluent but meaningless speech.' },
   { level: 'brain', q: 'Why does the left side of the brain control the right side of the body?', options: ['The hemispheres are mirrored at birth', 'Motor fibres cross over in the medulla', 'The corpus callosum swaps the signals', 'It does not — that is a myth'], answer: 1,
     why: 'Most motor fibres cross at the "pyramidal decussation" in the medulla on their way to the spinal cord.' },
+  { level: 'brain', q: 'You see something in the right half of your view. Where does it arrive first in the cortex?', options: ['Right V1', 'Left V1', 'Both sides equally', 'The frontal lobe'], answer: 1,
+    why: 'Each side of the brain gets the opposite half of the view, from both eyes. V1 also holds it upside down.' },
+  { level: 'brain', q: 'Why do the hands take up so much of the motor cortex?', options: ['They are the strongest part', 'They are closest to the brain', 'They need very fine control', 'They grow the most'], answer: 2,
+    why: 'Space in the motor cortex follows precision, not size. The lips and tongue get a lot too; the back gets little.' },
   // systems
   { level: 'systems', q: 'Dopamine neurons in the midbrain mainly signal…', options: ['Pleasure itself', 'That something was better or worse than expected', 'Pain intensity', 'Sleep pressure'], answer: 1,
     why: 'Dopamine carries a "prediction error" and drives wanting and learning — it is not simply a pleasure chemical.' },
@@ -29,6 +33,8 @@ export const QUIZ: QuizQuestion[] = [
     why: 'The thalamus relays vision, hearing and touch. Smell is the exception — it reaches the cortex directly.' },
   { level: 'systems', q: 'The brain\'s main fast "stop" signal is…', options: ['Glutamate', 'GABA', 'Serotonin', 'Noradrenaline'], answer: 1,
     why: 'GABA is the main inhibitory transmitter; glutamate is the main excitatory one. The others are slower modulators.' },
+  { level: 'systems', q: 'Dopamine falls sharply in the movement system. What happens to acetylcholine there?', options: ['It falls too', 'It loses its brake and rises', 'Nothing', 'It turns into dopamine'], answer: 1,
+    why: 'Dopamine normally holds acetylcholine cells back. That imbalance adds to the symptoms of Parkinson\'s disease. Try it in the chemistry mixer.' },
   // cells
   { level: 'cells', q: 'Which part of a neuron usually receives incoming signals?', options: ['Axon', 'Myelin', 'Dendrites', 'Axon terminals'], answer: 2,
     why: 'Dendrites collect input, the cell body sums it, and the axon carries the output.' },

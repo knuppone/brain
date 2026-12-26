@@ -86,9 +86,10 @@ export class BrainCallouts {
     const phone = W <= 860;
     const cam = this.ctx.camera;
     const open = useCore.getState().panelOpen;
+    const b0 = useBrain.getState();
     // the free part of the stage, in pixels
-    const left = phone ? 8 : 252, right = phone ? W - 8 : W - (open ? 400 : 24);
-    const top = phone ? 104 : 76, bottom = phone ? (open ? H * 0.64 - 70 : H - 80) : H - 100;
+    const left = phone ? 8 : b0.lab ? 372 : 252, right = phone ? W - 8 : W - (open ? 400 : 24);
+    const top = phone ? 104 : 76, bottom = phone ? (open ? H * 0.64 - 70 : b0.lab ? H * 0.5 - 20 : H - 80) : H - 100;
     const project = (p: THREE.Vector3) => {
       this.v.copy(p).project(cam);
       return [(this.v.x * 0.5 + 0.5) * W, (-this.v.y * 0.5 + 0.5) * H] as const;

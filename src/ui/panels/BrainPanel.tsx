@@ -3,6 +3,7 @@ import { useCore } from '../../state/store';
 import { useBrain } from '../../state/brainState';
 import { StructureTree } from '../StructureTree';
 import { ScenarioPanel } from '../ScenarioPanel';
+import { openLab } from '../Labs';
 import { useState } from 'react';
 import { BORDERS_NOTE, FUNCTION_GROUPS, FUNCTIONS } from '../../content/functions';
 import { areasOf, DEEP, LOBES, structureById } from '../../content/regions';
@@ -26,6 +27,8 @@ export function BrainPanel() {
         <Header eyebrow={eyebrow} color={s.color} title={s.name} lede={s.tagline}
           onBack={() => pick(fn ? null : parent ? parent.id : null)} backLabel={fn ? 'All areas' : parent ? parent.name : 'All structures'} />
         <Section title="What it does"><Bullets items={s.does} /></Section>
+        {fn?.group === 'see' && <DiveCTA title="Try it: how you see" sub="Watch what each visual area does with a picture" onClick={() => openLab('see')} />}
+        {(fn?.group === 'move' || fn?.group === 'touch') && <DiveCTA title="Try it: your body on the brain" sub="Touch a body part and find its patch" onClick={() => openLab('body')} />}
         <Section title="If it is damaged"><Callout kind="warn" label="Clinical clue">{s.damage}</Callout></Section>
         <Section title="Remember this"><Callout kind="fact" label="Did you know">{s.fact}</Callout></Section>
         {fn && <p className="hint">{BORDERS_NOTE}</p>}

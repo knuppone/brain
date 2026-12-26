@@ -8,9 +8,9 @@ export interface Link { level: LevelId; select: string | null; play: string | nu
 /** read an address; anything unknown is ignored rather than trusted */
 export function parseLink(query: string): Link {
   const q = new URLSearchParams(query);
-  const play = SCENARIOS.some((s) => s.id === q.get('play')) ? q.get('play') : null;
+  const play = (q.get('play') === 'see' || q.get('play') === 'body' || q.get('play') === 'mix' || SCENARIOS.some((s) => s.id === q.get('play'))) ? q.get('play') : null;
   const asked = q.get('level');
-  const level = play ? 'brain' : LEVELS.find((l) => l.id === asked)?.id ?? 'brain';
+  const level = play === 'mix' ? 'systems' : play ? 'brain' : LEVELS.find((l) => l.id === asked)?.id ?? 'brain';
   const select = !play && SEARCH_INDEX.some((e) => e.level === level && e.id === q.get('select')) ? q.get('select') : null;
   return { level, select, play };
 }

@@ -4,6 +4,10 @@
  */
 import type { Plugin } from 'vite';
 import { areasOf, DEEP, LOBES, structureById } from '../src/content/regions';
+import { BORDERS_NOTE, FUNCTIONS } from '../src/content/functions';
+import { BODY, BODY_NOTE } from '../src/content/bodymap';
+import { CHEM_INFO, EFFECT_INFO, MIX_NOTE, MIXES } from '../src/content/chemistry';
+import { CHEMS, EFFECTS, LINKS } from '../src/sim/chemistry';
 import { SYSTEMS } from '../src/content/systems';
 import { CELL_TYPES } from '../src/content/cells';
 import { DRUGS, TRANSMITTERS } from '../src/content/synapse';
@@ -59,6 +63,52 @@ function collect(): Page[] {
       open: `?level=brain&select=${s.id}`, related: (s.connects ?? []).map((c) => link(`brain:${c}`)),
     });
   }
+
+  // ---- cortex by function: one page for each area people look up, small neighbours on the same page
+  const F = (id: string) => FUNCTIONS.find((f) => f.id === id)!;
+  const part = (id: string, level: 2 | 3 = 3) => { const f = F(id); return `<section id="${id}"><h${level}>${esc(f.name)}</h${level}>${p(f.tagline)}${ul(f.does)}<p><b>If damaged:</b> ${esc(f.damage)}</p>${p(f.fact)}<p><a href="../../?level=brain&amp;select=${id}">See it in 3D</a></p></section>`; };
+  const TITLES: [string, string, string[]][] = [
+    ['m1', 'Primary motor cortex (M1): what it does and its body map', ['premotor', 'sma']], ['s1', 'Primary somatosensory cortex (S1): touch and its body map', []],
+    ['v1', 'V1, the primary visual cortex: what it does and how it maps your view', []], ['v2', 'V2 and V3: what the second and third visual areas do', ['v3']],
+    ['v4', 'V4: the visual area for colour and shape', []], ['mt', 'MT / V5: the brain area that sees motion', []], ['auditory', 'Auditory cortex: where sound becomes hearing', []],
+    ['broca', 'Broca’s area: speaking and grammar', []], ['wernicke', 'Wernicke’s area: understanding speech', []], ['pfc', 'Prefrontal cortex: planning, working memory and self-control', ['ofc']], ['ppc', 'Posterior parietal cortex: space, attention and reach', []],
+  ];
+  for (const [id, title, more] of TITLES) {
+    const f = F(id);
+    add([id, ...more].map((x) => `brain:${x}`), {
+      slug: id === 'v2' ? 'v2-and-v3' : slugify(id === 'v1' ? 'v1 primary visual cortex' : id === 'v4' ? 'v4 colour' : id === 'mt' ? 'mt v5 motion' : f.name), group: 'Cortex by function', name: id === 'v2' ? 'V2 and V3' : f.name, title,
+      desc: clip(`${f.tagline} ${f.does[0]} See it on an interactive 3D brain.`), lead: f.tagline,
+      body: h2('What does it do?') + ul(f.does) + h2('What happens if it is damaged?') + p(f.damage) + h2('Worth remembering') + p(f.fact) + more.map((x) => part(x, 2)).join('') + `<p class="note">${esc(BORDERS_NOTE)}</p>`,
+      open: `?level=brain&select=${id}`, related: [...(['v1', 'v2', 'v4', 'mt'].includes(id) ? ['play:see'] : ['m1', 's1'].includes(id) ? ['play:body'] : []), ...(f.connects ?? []).map((c) => link(`brain:${c}`))],
+    });
+  }
+  add(['play:see', 'brain:lo', 'brain:ffa'], {
+    slug: 'how-vision-works', group: 'Cortex by function', name: 'How vision works', title: 'How the brain sees: from the eye through V1, V2, V4 and MT',
+    desc: 'Follow a picture through the visual system: edges in V1, contours in V2, colour in V4, motion in MT, then faces and objects. With an interactive lab.',
+    lead: 'You see with the back of your head. A picture is taken apart into edges, colours and movement, and put together again as things you know.',
+    body: h2('Step by step through the visual areas') + `<ol><li><b>Eye.</b> Only the centre of your gaze is sharp. Your eyes jump several times a second to fill in the rest.</li><li><b>Thalamus.</b> Cells compare each spot with its surroundings, so changes in brightness get through and even areas go quiet.</li>${['v1', 'v2', 'v3', 'v4', 'mt'].map((x) => `<li><b>${esc(F(x).name)}.</b> ${esc(F(x).tagline)} ${esc(F(x).does[0])}</li>`).join('')}<li><b>Object and face areas.</b> ${esc(F('lo').tagline)} ${esc(F('ffa').tagline)}</li></ol>`
+      + h2('Why is the image flipped in the brain?') + p('The right half of your view lands on the left side of the brain and the other way round. Above and below are swapped too: the upper part of the view lands below the calcarine groove. Nothing needs turning back, because no one inside is looking at the picture. What matters is which cells are active.')
+      + h2('Two streams: where and what') + p('From V1 the signal spreads along two broad routes. One runs up through V3 and MT to the parietal lobe and deals with where things are and how to reach them. The other runs down through V4 to the object and face areas and deals with what they are. The two share information all the time.')
+      + h2('What happens when one area is damaged?') + ul(['V1 on one side: the opposite half of the view goes blind in both eyes.', 'V4 on both sides: colour fades to grey.', 'MT on both sides, very rarely: movement turns into still pictures.', 'Face area: people are recognised by voice or clothes, not by face.']) + part('lo') + part('ffa') + `<p class="note">${esc(BORDERS_NOTE)}</p>`,
+    open: '?play=see', related: ['brain:v1', 'brain:v2', 'brain:v4', 'brain:mt', 'systems:vision', 'brain:occipital'],
+  });
+  add(['play:body'], {
+    slug: 'motor-homunculus-body-map', group: 'Cortex by function', name: 'Body map (homunculus)', title: 'The homunculus: your body mapped on the motor and touch cortex',
+    desc: 'Why hands and lips take up so much of the brain. Touch a body part and see its patch on the motor and somatosensory cortex in 3D.',
+    lead: 'Two strips across the top of the brain hold a map of your body: one moves it, the other feels it.',
+    body: h2('How is the body laid out?') + `<ol>${BODY.map((b) => `<li><b>${esc(b.name)}.</b> ${esc(b.note)}</li>`).join('')}</ol>` + h2('Why are the hands and lips so large?') + p('Space goes to precision, not to size. Fingers, lips and tongue need fine control and have very sensitive skin, so they get large patches. The back is big but gets little.')
+      + h2('Why is it on the opposite side?') + p('Most motor fibres cross to the other side low in the medulla, and touch signals cross on their way up. So the left half of the brain moves and feels the right half of the body.') + `<p class="note">${esc(BODY_NOTE)}</p>`,
+    open: '?play=body', related: ['brain:m1', 'brain:s1', 'systems:movement', 'systems:touch', 'play:wiggle'],
+  });
+  add(['play:mix'], {
+    slug: 'how-neurotransmitters-interact', group: 'Brain chemistry', name: 'How neurotransmitters interact', title: 'What happens if dopamine goes up? How neurotransmitters affect each other',
+    desc: 'Raise or lower dopamine, serotonin, GABA and others and see the knock-on effects on focus, calm, movement and learning in an interactive model.',
+    lead: 'No brain chemical works alone. Change one and the others push back.',
+    body: h2('What happens if you raise or lower each one?') + CHEMS.map((c) => `<h3>${CHEM_INFO[c].name}</h3><p><b>More:</b> ${esc(CHEM_INFO[c].more)}</p><p><b>Less:</b> ${esc(CHEM_INFO[c].less)}</p>`).join('')
+      + h2('How do they influence each other?') + `<ul>${LINKS.map((l) => `<li><b>${CHEM_INFO[l.from].name} ${l.w > 0 ? 'raises' : 'lowers'} ${low(CHEM_INFO[l.to].name === 'GABA' ? 'GABA' : CHEM_INFO[l.to].name)}.</b> ${esc(l.why)}</li>`).join('')}</ul>`
+      + h2('Everyday and medical examples') + MIXES.slice(1).map((m) => `<h3>${esc(m.name)}</h3>${p(m.note)}`).join('') + h2('What the model shows') + p(`It follows seven chemicals and estimates ${EFFECTS.map((e) => low(EFFECT_INFO[e].name)).join(', ')}.`) + `<p class="note">${esc(MIX_NOTE)}</p>`,
+    open: '?play=mix', related: ['systems:dopamine', 'systems:serotonin', 'systems:noradrenaline', 'systems:acetylcholine', 'synapse:gaba', 'synapse:glutamate', 'systems:histamine'],
+  });
 
   const drugNotes = (id: string) => {
     const ds = DRUGS.filter((d) => (d.transmitters as string[]).includes(id));
@@ -156,10 +206,12 @@ const crumbs = (path: string, name: string) => ({ '@type': 'BreadcrumbList', ite
 
 const TEACHERS = `<h1>Using ${NAME} in class</h1><p class="lead">Free, nothing to install, no accounts, no tracking. It runs in the browser on computers, tablets and phones.</p>
 <a class="btn" href="../">Open the 3D brain</a>
-<h2>Three ready-made activities</h2>
+<h2>Five ready-made activities</h2>
 <h3>Build a sentence, one region at a time (15 minutes)</h3><p>Play <a href="../?play=read">Read a word aloud</a>. Pause at every step and let students predict which part comes next and why. Then ask what would change if one region were damaged, and check with the page for that lobe.</p>
 <h3>All or nothing (20 minutes)</h3><p>Open the <a href="../?level=membrane">action potential lab</a>. Students find the weakest stimulus that still gives a spike, then double it and compare the height of the two spikes. Next they block the sodium channels with TTX and explain what they see.</p>
 <h3>Who holds the brake? (15 minutes)</h3><p>On the <a href="../?level=cells">Cells level</a>, stimulate the circuit, then switch inhibition off and stimulate again. Students describe the difference and connect it to seizures.</p>
+<h3>Cause and effect in brain chemistry (20 minutes)</h3><p>Open the <a href="../?play=mix">chemistry mixer</a>. Students predict what happens to movement when dopamine drops, test it, and read the explanation. Then they try alcohol, let weeks pass, go back to an ordinary day, and explain why the brain is now overexcited.</p>
+<h3>See like V1 (15 minutes)</h3><p>In <a href="../?play=see">How you see</a>, students move a dot across the field of view and find the rule for where it lands. Then they predict what a person with damage to left V1 would miss.</p>
 <h2>Link straight to what you are teaching</h2><p>Go to any view and press Share, or copy the address. The link opens the same structure, cell or scenario for every student. Examples: <a href="../?level=brain&amp;select=hippocampus">hippocampus</a>, <a href="../?level=systems&amp;select=dopamine">dopamine pathways</a>, <a href="../?level=synapse&amp;select=gaba">GABA at the synapse</a>.</p>
 <h2>What is real and what is simplified</h2><ul><li>Lobes, areas, main grooves and most deep structures come from published brain data averaged over many people.</li><li>The small folds, the cerebellum and the brainstem are modelled, not scanned.</li><li>Pathways are smooth sketches of real routes. Cells, synapses and channels are drawn from textbook anatomy, with sizes changed where that helps.</li><li>The action potential runs on the Hodgkin–Huxley equations with their original squid axon values, so timing differs from human neurons.</li></ul>
 <h2>Before you rely on it</h2><p>The texts have not yet been reviewed by a neuroscientist. Please check anything you will test students on, and <a href="https://github.com/knuppone/brain/issues">tell us</a> about mistakes. It needs a browser with WebGL, which nearly all from recent years have. On older school computers, try it before the lesson; every topic also has a <a href="../learn/">plain page</a>.</p>`;
@@ -180,7 +232,7 @@ export function buildPages(): Map<string, string> {
   const index = GROUPS.map((g) => h2(g) + `<ul class="grid">${PAGES.filter((x) => x.group === g).map((x) => `<li><a href="${x.slug}/"><img src="../shots/${x.slug}.jpg" width="1200" height="630" alt="" loading="lazy"><span>${esc(x.name)}</span></a></li>`).join('')}</ul>`).join('');
   out.set('learn/index.html', shell({ path: 'learn/', title: 'Brain parts, chemistry and cells explained', desc: 'Short, plain explanations of the parts of the brain, its chemistry, its cells and how they signal. Each one opens in an interactive 3D model.', image: 'home', up: '../',
     ld: [{ '@type': 'CollectionPage', name: 'All topics', url: `${SITE}learn/` }], main: `<h1>The brain, topic by topic</h1><p class="lead">Short explanations of each part. Every page opens the matching 3D view.</p><a class="btn" href="../">Open the 3D brain</a>${index}` }));
-  out.set('teachers/index.html', shell({ path: 'teachers/', title: 'Free 3D brain for the classroom', desc: 'Teach the brain with a free 3D model: three ready-made activities, links straight to any structure, and a clear list of what is simplified. No accounts, no install.', image: 'home', up: '../',
+  out.set('teachers/index.html', shell({ path: 'teachers/', title: 'Free 3D brain for the classroom', desc: 'Teach the brain with a free 3D model: five ready-made activities, links straight to any structure, and a clear list of what is simplified. No accounts, no install.', image: 'home', up: '../',
     ld: [{ '@type': 'WebPage', name: 'For teachers', url: `${SITE}teachers/`, audience: { '@type': 'EducationalAudience', educationalRole: 'teacher' } }], main: TEACHERS }));
   const urls = ['', 'learn/', 'teachers/', ...PAGES.map((x) => `learn/${x.slug}/`)];
   out.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE}${u}</loc></url>`).join('\n')}\n</urlset>\n`);

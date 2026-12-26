@@ -3,6 +3,8 @@ import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { Level, type CameraHome } from '../Level';
 import { BrainModel } from '../BrainModel';
 import { useCore } from '../../state/store';
+import { CHEM_FOR } from '../../content/chemistry';
+import { useMixer } from '../../state/mixState';
 import { useSystems } from '../../state/systemsState';
 import { SYSTEMS, type BrainSystem } from '../../content/systems';
 import { structureById } from '../../content/regions';
@@ -40,6 +42,8 @@ interface Sys {
   tags: Tag[];
   pick: THREE.Vector3[];
   pickStep: number[];
+  /** the system's own pulse clock, used while the mixer sets its pace */
+  flow?: number;
   opacity: number;
   target: number;
   /** eases to 1 while this is the selected system (station markers only show then) */
@@ -404,6 +408,7 @@ export class SystemsLevel extends Level {
       }
     }
 
+    const mix = useMixer.getState();
     const k = 1 - Math.exp(-dt * 6);
     const step = sel && sel.info.kind === 'pathways' ? st.step : 0;
     for (const s of this.systems) {
@@ -412,9 +417,13 @@ export class SystemsLevel extends Level {
       const on = s.opacity > 0.004;
       if (s.group.visible !== on) s.group.visible = on;
       if (!on) continue;
+      const chem = st.mixer ? CHEM_FOR[s.info.id] : undefined;
+      const amount = chem ? 0.06 + 1.35 * Math.pow(Math.max(0, mix.level[chem] * mix.sens[chem]), 1.7) : 1;
       if (s.mat) {
-        s.mat.uniforms.uOpacity.value = s.opacity;
-        s.mat.uniforms.uFlow.value = this.flow;
+        s.mat.uniforms.uOpacity.value = Math.min(1.4, s.opacity * amount);
+        // more of a chemical also means busier traffic along its fibres
+        s.flow = (s.flow ?? 0) + dt * st.speed * 5.5 * Math.min(2.5, amount);
+        s.mat.uniforms.uFlow.value = st.mixer ? s.flow : this.flow;
         (s.mat.uniforms.uColor.value as THREE.Color).lerp(s.tint, k);
       }
       const active = s === sel ? step : 0;
@@ -423,7 +432,7 @@ export class SystemsLevel extends Level {
       if (s.orbMat) s.orbMat.uniforms.uOpacity.value = s.opacity * (s.anat.orbs ? 0.35 + 0.65 * s.focus : s.focus);
       for (const m of s.markers) {
         const beat = 0.5 + 0.5 * Math.sin(this.clock * 2.4 + m.phase);
-        let gain = 1;
+        let gain = Math.min(1.5, amount);
         let size = 1;
         if (m.kind === 'station' && active > 0) {
           if (m.ref === active) { gain = 1.5; size = 1.5; }

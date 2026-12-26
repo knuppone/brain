@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { ClipAxis, Granularity, Look } from '../scene/BrainModel';
 
-export type ViewPreset = 'left' | 'right' | 'front' | 'back' | 'top' | 'bottom' | 'inside' | 'home';
+export type ViewPreset = 'left' | 'right' | 'front' | 'back' | 'top' | 'bottom' | 'inside' | 'home' | 'v1lh' | 'v1rh';
 
 interface BrainState {
   /** how the cortex is painted at rest */
@@ -33,6 +33,8 @@ interface BrainState {
   viewPreset: { name: ViewPreset; n: number } | null;
   /** everyday scenario being played */
   scenario: { id: string; step: number; playing: boolean } | null;
+  /** hands-on lab that is open: how you see, or your body on the brain */
+  lab: 'see' | 'body' | null;
   /** find-it round in progress: names are hidden and clicks pick lobes or areas */
   quizzing: Granularity | null;
   /** Brain panel tab */
@@ -61,6 +63,7 @@ export const useBrain = create<BrainState>((set, get) => ({
   clipPos: 0,
   viewPreset: null,
   scenario: null,
+  lab: null,
   quizzing: null,
   tab: 'explore',
   set: (p) => set(p),
@@ -76,3 +79,6 @@ export const brainPick: { handler: ((id: string | null, point?: { x: number; y: 
 
 /** live camera orientation of the Brain level, for interface widgets that mirror it */
 export const brainCamera = { quaternion: { x: 0, y: 0, z: 0, w: 1 }, active: false };
+
+/** the loaded brain, for features outside the 3D scene that need points on its surface */
+export const brainModel: { current: import('../scene/BrainModel').BrainModel | null } = { current: null };

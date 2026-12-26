@@ -13,8 +13,12 @@ Five levels, each roughly a thousand times smaller than the last, joined by one 
 | **Synapse** | ~1 µm | Vesicle release, receptors, reuptake — and how drugs change them |
 | **Membrane** | ~10 nm | Ion channels and the action potential, driven by the Hodgkin–Huxley equations |
 
-On the Brain level: eight everyday scenarios that light up the regions involved, a find-it game,
+On the Brain level: a map of the cortex by function (M1, S1, V1 to MT, hearing, language),
+two hands-on labs (how you see, and your body on the brain), nine everyday scenarios that light up the regions involved, a find-it game,
 name callouts, one-click views and a pull-apart line-up.
+
+On the Systems level: a chemistry mixer. Raise or lower dopamine, serotonin, GABA and others and see
+how they push on each other and what changes.
 
 Also included: a guided tour, search across every structure and concept (`/`), a short quiz per level,
 and light and dark themes (the top-bar button cycles dark, light and follow-system).
@@ -64,3 +68,6 @@ Output is in "scene space": centimetres, +X = the subject's left, +Y = up, +Z = 
 Brain to Synapse is a teaching tool. Region shapes come from an average brain template, cells and
 molecules are procedural illustrations with sizes exaggerated where that helps, and the text
 flags where a story has been simplified. It is not a medical reference.
+
+The borders of the functional areas are approximate, and the chemistry mixer is a teaching model: the
+directions of its links follow textbook pharmacology, their strengths are chosen for clarity.

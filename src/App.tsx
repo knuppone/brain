@@ -8,6 +8,9 @@ import { useBrain } from './state/brainState';
 import { useTheme } from './state/theme';
 import { DiveHint, HoverTip, Loading, ScaleRail, TopBar } from './ui/Chrome';
 import { Overlays } from './ui/Overlays';
+import { Labs, openLab } from './ui/Labs';
+import { Mixer, openMixer } from './ui/Mixer';
+import { useSystems } from './state/systemsState';
 import { ViewWidget } from './ui/ViewWidget';
 import { FindIt } from './ui/FindIt';
 import { ScenarioPanel, ScenarioPlayer, startScenario } from './ui/ScenarioPanel';
@@ -32,19 +35,21 @@ export function App() {
     let ready = false;
     void manager.start(link.level).then(() => {
       if (link.select) useCore.getState().select(link.level, link.select);
-      if (link.play) startScenario(link.play);
+      if (link.play === 'mix') openMixer();
+      else if (link.play === 'see' || link.play === 'body') openLab(link.play);
+      else if (link.play) startScenario(link.play);
       ready = true;
     });
     // keep the address in step with the view, so copying it always shares what is on screen
     const sync = () => {
       if (!ready) return;
       const s = useCore.getState();
-      const query = linkQuery({ level: s.level, select: s.selection[s.level], play: s.level === 'brain' ? useBrain.getState().scenario?.id ?? null : null });
+      const query = linkQuery({ level: s.level, select: s.selection[s.level], play: s.level === 'brain' ? useBrain.getState().lab ?? useBrain.getState().scenario?.id ?? null : s.level === 'systems' && useSystems.getState().mixer ? 'mix' : null });
       if (query !== location.search) history.replaceState(null, '', location.pathname + query);
     };
-    const offCore = useCore.subscribe(sync), offBrain = useBrain.subscribe(sync);
+    const offCore = useCore.subscribe(sync), offBrain = useBrain.subscribe(sync), offSystems = useSystems.subscribe(sync);
     window.__brain = { manager, core: useCore, brain: useBrain, theme: useTheme };
-    return () => { offCore(); offBrain(); manager.dispose(); };
+    return () => { offCore(); offBrain(); offSystems(); manager.dispose(); };
   }, []);
 
   useEffect(() => {
@@ -87,6 +92,8 @@ export function App() {
       {level === 'brain' && <ViewWidget />}
       {level === 'brain' && <FindIt />}
       {level === 'brain' && <ScenarioPlayer />}
+      {level === 'brain' && <Labs />}
+      {level === 'systems' && <Mixer />}
       {level === 'brain' && <aside className="left-col" aria-label="Your brain, in action"><ScenarioPanel /></aside>}
       <DiveHint />
       <HoverTip />

@@ -10,6 +10,14 @@ const AXES: { name: ViewPreset; label: string; dir: [number, number, number] }[]
 
 /** a little globe that turns with the brain; press a side to look from there */
 export function ViewWidget() {
+  // the bar below can wrap onto two lines: stay clear of it
+  useEffect(() => {
+    const dock = document.querySelector<HTMLElement>('.dock-inner'), app = document.querySelector<HTMLElement>('.app');
+    if (!dock || !app) return;
+    const watch = new ResizeObserver(() => app.style.setProperty('--dock-h', `${dock.offsetHeight}px`));
+    watch.observe(dock);
+    return () => watch.disconnect();
+  }, []);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const view = useBrain((b) => b.view);
   useEffect(() => {

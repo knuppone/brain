@@ -6,6 +6,7 @@ import { LEVELS, levelIndex, navigation, useCore, type LevelId } from '../state/
 import type { Level, LevelContext } from './Level';
 import { onTheme } from './theme3d';
 import { useBrain } from '../state/brainState';
+import { useSystems } from '../state/systemsState';
 
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
@@ -106,7 +107,8 @@ export class SceneManager {
     this.bindEvents();
     this.resize();
     navigation.goTo = (level) => void this.goTo(level);
-    useBrain.subscribe((s, p) => { if (!s.scenario !== !p.scenario) this.resize(); });
+    useSystems.subscribe((s, p) => { if (s.mixer !== p.mixer) this.resize(); });
+    useBrain.subscribe((s, p) => { if (!s.scenario !== !p.scenario || s.lab !== p.lab) this.resize(); });
     useCore.subscribe((s, p) => { if (s.panelOpen !== p.panelOpen) this.resize(); });
     this.renderer.setAnimationLoop(() => this.frame());
   }
@@ -323,8 +325,8 @@ export class SceneManager {
     const phone = w <= 860;
     const open = useCore.getState().panelOpen;
     const inset = phone
-      ? { left: 0, right: 0, top: 92, bottom: (open ? h * 0.36 : useBrain.getState().scenario ? 190 : 0) + 56 }
-      : { left: this.active?.id === 'brain' ? 236 : 0, right: open ? 392 : 0, top: 48, bottom: 70 };
+      ? { left: 0, right: 0, top: 92, bottom: (open ? h * 0.36 : useBrain.getState().lab || (this.active?.id === 'systems' && useSystems.getState().mixer) ? h * 0.5 - 40 : useBrain.getState().scenario ? 190 : 0) + 56 }
+      : { left: this.active?.id === 'brain' ? (useBrain.getState().lab ? 356 : 236) : this.active?.id === 'systems' && useSystems.getState().mixer ? 356 : 0, right: open ? 392 : 0, top: 48, bottom: 70 };
     const freeW = w - inset.left - inset.right;
     const freeH = h - inset.top - inset.bottom;
     const dx = (inset.left - inset.right) / 2;

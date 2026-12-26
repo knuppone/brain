@@ -19,8 +19,8 @@ for (const [slug, query] of jobs) {
   await page.goto(`http://127.0.0.1:5190/${query}`);
   await page.waitForFunction(() => window.__brain && !window.__brain.core.getState().loading, null, { timeout: 40000 });
   await page.evaluate(() => window.__brain.core.getState().set({ panelOpen: false, hover: null }));
-  await page.addStyleTag({ content: '.topbar,.rail,.panel,.panel-toggle,.dock,.left-col,.viewer,.scalebar,.player,.mem-banner,.loading{visibility:hidden!important}.loading{display:none!important}' });
-  if (query.includes('play=')) await page.evaluate(() => { const b = window.__brain.brain; const s = b.getState().scenario; b.getState().set({ scenario: { ...s, step: s.id === 'read' ? 3 : 1, playing: false } }); });
+  await page.addStyleTag({ content: '.topbar,.rail,.panel,.panel-toggle,.dock,.left-col,.viewer,.scalebar,.player,.mem-banner,.lab,.loading{visibility:hidden!important}.loading{display:none!important}' });
+  if (query.includes('play=')) await page.evaluate(() => { const b = window.__brain.brain; const s = b.getState().scenario; if (!s) return; b.getState().set({ scenario: { ...s, step: s.id === 'read' || s.id === 'wiggle' ? 3 : 1, playing: false } }); });
   await page.waitForTimeout(3600);
   await page.evaluate((home) => {
     const cam = window.__brain.manager.camera;

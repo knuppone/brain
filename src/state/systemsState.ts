@@ -14,6 +14,8 @@ interface SystemsState {
   playing: boolean;
   /** 3D name tags on nuclei and stations */
   labels: boolean;
+  /** the chemistry mixer is open */
+  mixer: boolean;
   set: (p: Partial<SystemsState>) => void;
 }
 
@@ -24,5 +26,6 @@ export const useSystems = create<SystemsState>((set) => ({
   step: 0,
   playing: false,
   labels: true,
+  mixer: false,
   set: (p) => set(p),
 }));

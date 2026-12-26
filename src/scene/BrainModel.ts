@@ -19,7 +19,7 @@ export function loadGLB(file: string): Promise<THREE.Group> {
   });
 }
 
-export type Granularity = 'lobes' | 'areas';
+export type Granularity = 'lobes' | 'areas' | 'functions';
 /** how the cortex is painted at rest: natural tissue, or the colour map by lobe / by area */
 export type Look = 'natural' | 'lobes' | 'functions' | 'areas';
 export type ClipAxis = 'none' | 'sagittal' | 'coronal' | 'axial';
@@ -81,6 +81,8 @@ interface Part {
 const GREY = new THREE.Color('#8b8f9a');
 const DARK = new THREE.Color('#596072');
 const DIM = new THREE.Color('#6d7282');
+/** areas on the underside of the brain, behind the cerebellum */
+const COVERED = new Set(['v4', 'ffa', 'lingual', 'fusiform']);
 const tmpC = new THREE.Color();
 const TISSUE_CB = new THREE.Color('#a86a55');
 const TISSUE_BS = new THREE.Color('#d9ab8c');
@@ -636,7 +638,7 @@ export class BrainModel {
   private chooseLabels(focus: Set<string>) {
     const v = this.view;
     const asked = [...focus, v.hovered, v.isolated, ...v.hidden].filter((x): x is string => !!x);
-    const on = asked.some(isFunction) || (v.look === 'functions' && !asked.some((id) => structureById.get(id)?.kind === 'area'));
+    const on = asked.some(isFunction) || v.granularity === 'functions' || (v.look === 'functions' && !asked.some((id) => structureById.get(id)?.kind === 'area'));
     if (on === this.functionsOn) return;
     this.functionsOn = on;
     for (const p of this.parts) {
@@ -784,6 +786,8 @@ export class BrainModel {
         if (hovParts.has(p) && !inFocus) emissive = this.light ? 0.07 : 0.14;
         // while a scenario plays, everything that is not involved steps back
         if (v.highlight.length && !inFocus) opacity *= p.stem.startsWith('sub') ? 0.12 : 0.22;
+        // the cerebellum lies right over these: turn it to glass so they can be seen
+        else if (!inFocus && p.stem.startsWith('cb') && [v.selected, ...v.highlight].some((f) => !!f && COVERED.has(f))) opacity *= 0.12;
         if (!shown(s)) opacity = 0;
         if (p.buried && !inFocus && v.isolated !== s?.id && v.isolated !== s?.parent) opacity = 0;
         if (v.glass) {

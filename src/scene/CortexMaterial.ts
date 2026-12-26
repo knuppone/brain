@@ -169,7 +169,7 @@ export function createCortexMaterial(paint: CortexPaint, clipPlane: THREE.Plane)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += smoothstep(0.3, 0.8, vShade.y) * uRimColor * uRim * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
         totalEmissiveRadiance += diffuseColor.rgb * cxS1.a * uPulse;
-        totalEmissiveRadiance += uSpotColor * cxSpot * 0.55;`);
+        totalEmissiveRadiance += uSpotColor * cxSpot * 0.8;`);
   };
   return m;
 }

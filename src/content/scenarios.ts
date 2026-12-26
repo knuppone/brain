@@ -18,6 +18,17 @@ export interface Scenario {
 
 export const SCENARIOS: Scenario[] = [
   {
+    id: 'wiggle', name: 'Move your right hand', line: 'From idea to muscle', color: '#f0605a', pathway: 'movement',
+    icon: 'M7 11V6a1.5 1.5 0 0 1 3 0v4V4.5a1.5 1.5 0 0 1 3 0V10V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6c-3 0-4-2-6-6-1-2 1.5-3 3-1z',
+    steps: [
+      { title: 'Decide to move', text: 'The supplementary motor area lines up a movement you start yourself.', regions: ['sma', 'pfc'] },
+      { title: 'Shape the plan', text: 'The premotor cortex chooses which movement fits the situation.', regions: ['premotor'] },
+      { title: 'Let it go', text: 'The basal ganglia, by way of the thalamus, release this movement and hold back others.', regions: ['putamen', 'pallidum', 'thalamus'] },
+      { title: 'Send the command', text: 'The hand area of the left motor cortex fires. Its signals cross to the right side low in the medulla.', regions: ['m1', 'medulla'] },
+      { title: 'Feel it happen', text: 'The touch cortex reports what the hand is doing, and the cerebellum corrects the path.', regions: ['s1', 'cerebellum'] },
+    ],
+  },
+  {
     id: 'read', name: 'Read a word aloud', line: 'From ink to voice in under a second', color: '#6fb1ff', pathway: 'hearing',
     icon: 'M4 5c3-1 6-1 8 1 2-2 5-2 8-1v13c-3-1-6-1-8 1-2-2-5-2-8-1zM12 6v13',
     steps: [

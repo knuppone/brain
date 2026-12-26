@@ -17,7 +17,7 @@ export interface TourStep {
 }
 
 const sel = (level: LevelId, id: string | null) => useCore.getState().select(level, id);
-const brainDefaults = { look: 'natural' as const, granularity: 'lobes' as const, hidden: [], isolated: null, highlight: [], cortexOpacity: 1, showLeft: true, showRight: true, explode: 0, clipAxis: 'none' as const, clipPos: 0 };
+const brainDefaults = { lab: null, paint: [], spots: [], look: 'natural' as const, granularity: 'lobes' as const, hidden: [], isolated: null, highlight: [], cortexOpacity: 1, showLeft: true, showRight: true, explode: 0, clipAxis: 'none' as const, clipPos: 0 };
 
 export const TOUR: TourStep[] = [
   {
@@ -27,9 +27,15 @@ export const TOUR: TourStep[] = [
     apply: () => { useBrain.getState().set(brainDefaults); sel('brain', null); },
   },
   {
+    level: 'brain', title: 'A map of jobs',
+    text: 'Colour the cortex by what it does and a pattern appears: moving and feeling in two strips across the top, seeing at the back, hearing at the side, planning in front.',
+    try: 'Choose Natural, Functions, Lobes or Areas under Look.',
+    apply: () => { useBrain.getState().set({ ...brainDefaults, look: 'functions' }); sel('brain', null); useBrain.getState().view('left'); },
+  },
+  {
     level: 'brain', title: 'Where movement begins',
     text: 'This strip — the primary motor cortex — sends the final commands for voluntary movement. Each part controls a different body part on the opposite side.',
-    apply: () => { useBrain.getState().set(brainDefaults); sel('brain', 'precentral'); },
+    apply: () => { useBrain.getState().set(brainDefaults); sel('brain', 'm1'); },
   },
   {
     level: 'brain', title: 'Hidden in the middle',

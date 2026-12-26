@@ -3,6 +3,10 @@ import { useCore } from '../../state/store';
 import { useSystems } from '../../state/systemsState';
 import { systemById, systemsOf, type BrainSystem, type SystemKind } from '../../content/systems';
 import { Bullets, Callout, DiveCTA, Divider, Header, Row, Section, Segmented, Slider, Toggle } from '../kit';
+import { MixResults, openMixer } from '../Mixer';
+import { openLab } from '../Labs';
+import { useMixer } from '../../state/mixState';
+import { CHEM_FOR } from '../../content/chemistry';
 import '../../styles/systems.css';
 
 const MODES: { id: SystemKind; label: string }[] = [
@@ -52,6 +56,9 @@ function Detail({ s }: { s: BrainSystem }) {
           </div>
         </Section>
       )}
+      {CHEM_FOR[s.id] && <DiveCTA title="What if it goes up or down?" sub="Change it in the chemistry mixer and see what follows" onClick={() => { useMixer.getState().look(CHEM_FOR[s.id]); openMixer(); }} />}
+      {s.id === 'vision' && <DiveCTA title="Try it: how you see" sub="Watch what each visual area does with a picture" onClick={() => { goTo('brain'); openLab('see'); }} />}
+      {(s.id === 'movement' || s.id === 'touch') && <DiveCTA title="Try it: your body on the brain" sub="Touch a body part and find its patch" onClick={() => { goTo('brain'); openLab('body'); }} />}
       <Section title="In the clinic"><Callout kind="warn" label="Clinical clue">{s.clinical}</Callout></Section>
       <Section title="Remember this"><Callout kind="fact" label="Did you know">{s.fact}</Callout></Section>
       {s.simplified && <p className="sys-note">{s.simplified}</p>}
@@ -66,8 +73,10 @@ export function SystemsPanel() {
   const goTo = useCore((c) => c.goTo);
   const mode = useSystems((x) => x.mode);
   const set = useSystems((x) => x.set);
+  const mixer = useSystems((x) => x.mixer);
   const s = sel ? systemById.get(sel) : null;
   if (s) return <Detail s={s} />;
+  if (mixer) return <MixResults />;
 
   const chemical = mode === 'chemical';
   const items = systemsOf(mode);
@@ -77,6 +86,10 @@ export function SystemsPanel() {
         lede={chemical
           ? 'A few tiny clusters of neurons deep in the brain spray one chemical each across huge territories, tuning how everything else works.'
           : 'Every skill is a route: signals pass from station to station along cables of white matter. Pick one and follow it.'} />
+      <button className="cta" onClick={openMixer}>
+        <span><b>Mix the chemistry</b><small>Turn dopamine, serotonin and the others up or down and see what follows</small></span>
+        <span className="arrow">→</span>
+      </button>
       <div className="sys-tabs">
         <Segmented value={mode} onChange={(v) => set({ mode: v })} options={MODES} />
       </div>
@@ -118,6 +131,7 @@ export function SystemsDock() {
   const go = (step: number) => st.set({ step: Math.max(0, Math.min(n, step)), playing: false });
   return (
     <>
+      {!st.mixer && <button className="btn primary" onClick={openMixer}>Mix the chemistry</button>}
       <span className={n > 0 ? 'sys-wide' : 'sys-all'}>
         <Segmented value={st.mode} onChange={(v) => st.set({ mode: v })}
           options={[{ id: 'chemical', label: 'Chemical' }, { id: 'pathways', label: 'Pathways' }]} />

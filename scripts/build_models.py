@@ -283,6 +283,11 @@ def build_cortex():
     func = functional_areas(V, lab, v_full[lab_full == 21])
     for _ in range(14):
         func = (A @ np.eye(len(FUNCTIONAL))[func]).argmax(axis=1)
+    e = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    p = func[e]
+    v1, v2 = FUNCTIONAL.index("v1"), FUNCTIONAL.index("v2")
+    beside = set(np.unique(p[(p == v1).any(axis=1)])) - {v1}
+    assert v2 in beside and beside <= {0, v2}, "V1 must be bordered by V2 only"
     print("   functional areas (vertices):", dict(zip(FUNCTIONAL, np.bincount(func, minlength=len(FUNCTIONAL)).tolist())))
     groove = np.clip((smooth_scalar(dist, F, n, 3) - 1.2) / 3.0, 0, 1)
     medial = np.clip(smooth_scalar(np.isin(lab, [0, 4]).astype(float), F, n, 14) * 1.4, 0, 1)

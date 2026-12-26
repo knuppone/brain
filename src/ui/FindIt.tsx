@@ -22,7 +22,7 @@ export function startFindIt() {
   const pick = (t: number, n: number) => shuffle(FIND_IT.filter((q) => q.tier === t)).slice(0, n);
   useCore.getState().select('brain', null);
   if (window.innerWidth <= 860) useCore.getState().set({ panelOpen: false });
-  useBrain.getState().set({ scenario: null, highlight: [], hidden: [], isolated: null, explode: 0, clipAxis: 'none', showLeft: true, showRight: true });
+  useBrain.getState().set({ scenario: null, lab: null, paint: [], spots: [], highlight: [], hidden: [], isolated: null, explode: 0, clipAxis: 'none', showLeft: true, showRight: true });
   useGame.setState({ game: { rounds: [...pick(1, 4), ...pick(2, 3), ...pick(3, 3)], i: 0, misses: 0, score: 0, note: null } });
 }
 
@@ -36,7 +36,7 @@ export function FindIt() {
   // set the stage for each question; deep ones need a see-through cortex
   useEffect(() => {
     if (!playing) return;
-    useBrain.getState().set({ quizzing: q ? (q.tier === 2 ? 'areas' : 'lobes') : null, highlight: [], cortexOpacity: q?.tier === 3 ? 0.22 : 1 });
+    useBrain.getState().set({ quizzing: q ? (q.tier === 2 ? 'functions' : 'lobes') : null, highlight: [], cortexOpacity: q?.tier === 3 ? 0.22 : 1 });
   }, [playing, q]);
   useEffect(() => {
     if (!playing) return;
