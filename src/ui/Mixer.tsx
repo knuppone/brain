@@ -25,23 +25,24 @@ function Controls() {
       <div className="stages mixes" role="group" aria-label="Situations">
         {MIXES.map((x) => <button key={x.id} className={x.id === mix ? 'on' : ''} onClick={() => choose(x.id)}>{x.name}</button>)}
       </div>
+      <small className="tagline mix-cap">{phone() ? '▲ is the level after the others push back' : 'Drag to set the supply. ▲ shows where the level ends up once the others push back.'}</small>
       <div className="mix-sliders">
         {CHEMS.map((c) => {
-          const i = CHEM_INFO[c];
+          const i = CHEM_INFO[c], gap = level[c] - supply[c], pushed = Math.abs(gap) >= 0.03;
           return (
             <div key={c} className={`mix-row ${focus === c ? 'on' : ''}`} style={{ ['--c' as string]: i.color }}>
               <button className="mix-name" onClick={() => look(c)}>{i.name}</button>
               <div className="mix-track">
-                <i className="fill" style={{ width: `${Math.min(100, level[c] * 50)}%` }} /><i className="mid" />
-                <input type="range" min="0" max="2" step="0.05" value={supply[c]} aria-label={`${i.name} supply`} aria-valuetext={pct(supply[c])}
+                <i className="fill" style={{ width: `${supply[c] * 50}%` }} /><i className="mid" />
+                {pushed && <i className="ends" style={{ left: `${Math.min(100, level[c] * 50)}%` }} />}
+                <input type="range" min="0" max="2" step="0.05" value={supply[c]} aria-label={`${i.name} supply`} aria-valuetext={`set to ${pct(supply[c])}, level ${pct(level[c])}`}
                   onChange={(e) => setSupply(c, +e.target.value)} onPointerDown={() => look(c)} />
               </div>
-              <span className="mix-val">{pct(level[c])}</span>
+              <span className="mix-val">{pct(level[c])}<i>{pushed ? (gap > 0 ? '↑' : '↓') : ''}</i></span>
             </div>
           );
         })}
       </div>
-      <small className="tagline">Slide to change the supply. The coloured bar shows the level after the others have pushed back.</small>
       <p className="mix-note">{m && m.id === 'day' && adapted ? 'The supply is back to normal, but the receivers are not. That mismatch is what withdrawal or a rebound is. Look at what changed.' : m ? m.note : phone() ? (supply[focus] >= 1 ? CHEM_INFO[focus].more : CHEM_INFO[focus].less) : 'Your own mix. The panel on the right shows what follows from it.'}</p>
       <div className="player-foot">
         <button className="btn primary" onClick={weeks}>Let weeks pass</button>

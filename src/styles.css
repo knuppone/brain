@@ -618,19 +618,21 @@ path.bp[fill='none'] { fill: none; stroke: rgb(var(--fg-rgb) / 0.75); } path.bp.
 
 /* chemistry mixer */
 .mix-sliders { display: grid; gap: 3px; margin-top: 11px; }
-.mix-row { display: grid; grid-template-columns: 96px 1fr 42px; gap: 9px; align-items: center; padding: 3px 7px; margin: 0 -7px; border-radius: 9px; }
+.mix-row { display: grid; grid-template-columns: 96px 1fr 52px; gap: 9px; align-items: center; padding: 3px 7px; margin: 0 -7px; border-radius: 9px; }
 .mix-row.on { background: color-mix(in srgb, var(--c) 13%, transparent); }
 .mix-name { text-align: left; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .mix-val { font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.mix-val i { display: inline-block; width: 12px; font-style: normal; font-weight: 700; color: color-mix(in srgb, var(--c) 60%, var(--text-strong)); }
 .mix-track { position: relative; height: 28px; }
 .mix-track::before { content: ''; position: absolute; inset: 11px 0; border-radius: 3px; background: rgb(var(--fg-rgb) / 0.13); }
 .mix-track .fill { position: absolute; left: 0; top: 11px; height: 6px; border-radius: 3px; background: var(--c); }
+.mix-track .ends { position: absolute; top: calc(50% + 7px); margin-left: -4.5px; border: 4.5px solid transparent; border-top: 0; border-bottom: 6.5px solid color-mix(in srgb, var(--c) 60%, var(--text-strong)); }
 .mix-track .mid { position: absolute; left: 50%; top: 7px; width: 2px; height: 14px; margin-left: -1px; border-radius: 1px; background: rgb(var(--fg-rgb) / 0.4); }
-.mix-track input { position: absolute; left: -9px; width: calc(100% + 18px); top: 0; height: 28px; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.mix-track input { position: absolute; left: -9px; width: calc(100% + 18px); top: 0; height: 28px; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; touch-action: pan-y; }
 .mix-track input::-webkit-slider-runnable-track { background: none; height: 28px; }
 .mix-track input::-moz-range-track { background: none; }
-.mix-track input::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: 5px; border-radius: 50%; background: #fff; border: 3px solid var(--c); box-shadow: 0 1px 5px rgb(0 0 0 / 0.45); }
-.mix-track input::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--c); }
+.mix-track input::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: 18px; height: 18px; margin-top: 5px; border-radius: 50%; background: #fff; border: 3px solid var(--c); box-shadow: 0 1px 5px rgb(0 0 0 / 0.45); }
+.mix-track input::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 3px solid var(--c); }
 .lab .mix-adapt { font-size: 13px; padding: 8px 11px; border-radius: 11px; background: rgb(var(--accent-rgb) / 0.1); }
 .mix-panel h2.second { margin-top: 26px; }
 .mix-panel h3, .mixer h3 { font-size: 14px; font-weight: 650; margin: 17px 0 5px; }
@@ -668,3 +670,4 @@ path.bp[fill='none'] { fill: none; stroke: rgb(var(--fg-rgb) / 0.75); } path.bp.
 
 .columns { margin-top: 9px; font-size: 13.5px; } .columns summary { cursor: pointer; font-weight: 620; color: var(--text); } .columns svg { display: block; width: 100%; margin-top: 8px; border-radius: 10px; } .lab .columns p { font-size: 13px; }
 .body-row { margin-top: 10px; }
+@media (max-width: 860px) { .lab .mix-cap { margin-top: 5px; } .mixer .mix-sliders { margin-top: 3px; gap: 0; } .mixer .mixes { margin-top: 7px; } }
