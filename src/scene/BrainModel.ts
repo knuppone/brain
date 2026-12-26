@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { AREAS, DEEP, LOBES, structureById, type Structure } from '../content/regions';
 import { onTheme, setGlowBlend } from './theme3d';
+import { addFolia, CortexPaint, createCortexDepthMaterial, createCortexMaterial, REGION_SLOTS } from './CortexMaterial';
 
 /** MNI millimetres (x right, y front, z up) → scene centimetres (+x subject-left, +y up, +z front) */
 export const mni = (x: number, y: number, z: number) => new THREE.Vector3(-x / 10, z / 10, y / 10);
@@ -15,10 +16,19 @@ export function loadGLB(file: string): Promise<THREE.Group> {
 }
 
 export type Granularity = 'lobes' | 'areas';
+/** how the cortex is painted at rest: natural tissue, or the colour map by lobe / by area */
+export type Look = 'natural' | 'lobes' | 'areas';
 export type ClipAxis = 'none' | 'sagittal' | 'coronal' | 'axial';
 
 export interface BrainView {
+  look: Look;
   granularity: Granularity;
+  /** structure ids removed from view */
+  hidden: string[];
+  /** when set, only this structure is shown */
+  isolated: string | null;
+  /** structure ids lit up together (scenarios, find-it feedback), in addition to the selection */
+  highlight: string[];
   selected: string | null;
   hovered: string | null;
   /** 0 = invisible cortex, 1 = solid */
@@ -36,7 +46,7 @@ export interface BrainView {
 }
 
 const DEFAULT_VIEW: BrainView = {
-  granularity: 'lobes', selected: null, hovered: null, cortexOpacity: 0.88, showLeft: true, showRight: true,
+  look: 'natural', granularity: 'lobes', hidden: [], isolated: null, highlight: [], selected: null, hovered: null, cortexOpacity: 1, showLeft: true, showRight: true,
   explode: 0, clipAxis: 'none', clipPos: 0, glass: false, lit: [],
 };
 
@@ -46,6 +56,8 @@ interface Part {
   prepass?: THREE.Mesh;
   material: THREE.MeshStandardMaterial;
   stem: string;
+  /** cortex hemispheres only: geometry bookkeeping for picking, explode and anchors */
+  ctx?: CortexHemi;
   hemi: 'lh' | 'rh' | 'mid';
   cortex: boolean;
   area?: Structure; // finest structure owning this mesh
@@ -62,6 +74,32 @@ const GREY = new THREE.Color('#8b8f9a');
 const DARK = new THREE.Color('#596072');
 const DIM = new THREE.Color('#6d7282');
 const tmpC = new THREE.Color();
+const TISSUE_CB = new THREE.Color('#cf9c8d');
+const TISSUE_BS = new THREE.Color('#dcc3b4');
+const TISSUE_DEEP = new THREE.Color('#cfa79b');
+
+/** the Desikan–Killiany names in atlas order: index = region id baked into the cortex mesh */
+const APARC = [
+  'unknown', 'bankssts', 'caudalanteriorcingulate', 'caudalmiddlefrontal', 'corpuscallosum', 'cuneus', 'entorhinal',
+  'fusiform', 'inferiorparietal', 'inferiortemporal', 'isthmuscingulate', 'lateraloccipital', 'lateralorbitofrontal',
+  'lingual', 'medialorbitofrontal', 'middletemporal', 'parahippocampal', 'paracentral', 'parsopercularis',
+  'parsorbitalis', 'parstriangularis', 'pericalcarine', 'postcentral', 'posteriorcingulate', 'precentral', 'precuneus',
+  'rostralanteriorcingulate', 'rostralmiddlefrontal', 'superiorfrontal', 'superiorparietal', 'superiortemporal',
+  'supramarginal', 'frontalpole', 'temporalpole', 'transversetemporal', 'insula',
+];
+
+interface CortexHemi {
+  /** region id per triangle corner (3 per triangle, non-indexed order) */
+  cornerRegion: Uint8Array;
+  basePositions: Float32Array;
+  /** per-triangle explode direction (x,y,z per triangle) */
+  explodeDirs: Float32Array;
+  /** per region: centroid, bounding box and a surface anchor (point + outward normal) */
+  regions: { box: THREE.Box3; anchor: THREE.Vector3; normal: THREE.Vector3; count: number }[];
+  appliedExplode: number;
+}
+
+export interface Anchor { position: THREE.Vector3; normal: THREE.Vector3 }
 
 /** resting opacity of deep structures: just enough translucency to feel like tissue, not plastic */
 const DEEP_OPACITY = 0.92;
@@ -115,6 +153,7 @@ export class BrainModel {
 
   private parts: Part[] = [];
   private byStem = new Map<string, Part[]>();
+  private regionProxy = new Map<string, THREE.BufferGeometry>();
   private glass = glassMaterial();
   /** outline colour of the glass brain per theme (Systems level may tune these) */
   glassDark = '#8fb4ff';
@@ -122,6 +161,16 @@ export class BrainModel {
   private centroidCache = new Map<string, THREE.Vector3>();
   private dirty = true;
   private light = false;
+  private paint = new CortexPaint();
+  /** eased per-region paint state: [tint rgba | state rgba] targets and current values, 0..1 */
+  private paintTarget = new Float32Array(REGION_SLOTS * 8);
+  private paintNow = new Float32Array(REGION_SLOTS * 8);
+  private regionArea: (Structure | undefined)[] = [];
+  private regionLobe: (Structure | undefined)[] = [];
+  private cortexGhost = false;
+  private explodeNow = 0;
+  private time = 0;
+  private anchorCache = new Map<string, Anchor>();
   private static instance: Promise<BrainModel> | null = null;
 
   static load(onProgress?: (p: number) => void): Promise<BrainModel> {
@@ -149,9 +198,18 @@ export class BrainModel {
 
     const owner = new Map<string, Structure>();
     for (const s of [...AREAS, ...DEEP]) for (const stem of s.meshes) owner.set(stem, s);
+    APARC.forEach((name, r) => {
+      const area = owner.get(`ctx-${name}`);
+      this.regionArea[r] = area;
+      this.regionLobe[r] = area?.kind === 'area' ? structureById.get(area.parent!) : undefined;
+    });
 
     for (const mesh of meshes) {
       const name = (mesh.name || mesh.parent?.name || '').replace(/_\d+$/, '');
+      if (name === 'ctx-lh' || name === 'ctx-rh') {
+        this.addCortexHemi(mesh, name === 'ctx-lh' ? 'lh' : 'rh');
+        continue;
+      }
       const m = /^(ctx|sub|cb|bs)-(?:(lh|rh)-)?(.+)$/.exec(name);
       if (!m) continue;
       let stem = `${m[1]}-${m[3]}`;
@@ -175,6 +233,7 @@ export class BrainModel {
         emissiveIntensity: 0,
       });
       addRim(material);
+      if (m[1] === 'cb') addFolia(material);
       const fresh = new THREE.Mesh(geometry, material);
       fresh.name = name;
       const centroid = geometry.boundingBox!.getCenter(new THREE.Vector3());
@@ -218,21 +277,10 @@ export class BrainModel {
     }
 
     // explode directions: cortex moves by lobe, everything else by its own centroid
-    const lobeCentroid = new Map<string, THREE.Vector3>();
-    for (const lobe of LOBES) {
-      for (const hemi of ['lh', 'rh'] as const) {
-        const ps = this.parts.filter((p) => p.lobe === lobe && p.hemi === hemi);
-        const c = new THREE.Vector3();
-        ps.forEach((p) => c.add(p.centroid));
-        if (ps.length) lobeCentroid.set(`${lobe.id}-${hemi}`, c.divideScalar(ps.length));
-      }
-    }
     for (const p of this.parts) {
       const side = p.hemi === 'lh' ? 1 : p.hemi === 'rh' ? -1 : 0;
-      if (p.cortex) {
-        const c = p.lobe ? lobeCentroid.get(`${p.lobe.id}-${p.hemi}`)! : p.centroid;
-        p.explodeDir.copy(c).sub(this.center).normalize().multiplyScalar(p.lobe ? 3.4 : 0.6);
-        p.explodeDir.x += side * (p.lobe ? 2.4 : 1.6);
+      if (p.ctx) {
+        this.computeCortexExplode(p, side);
       } else if (p.stem.startsWith('cb')) {
         p.explodeDir.set(0, -1.6, -2.6);
       } else if (p.stem.startsWith('bs')) {
@@ -248,6 +296,10 @@ export class BrainModel {
       this.glass.uniforms.uLight.value = light ? 1 : 0;
       this.glass.uniforms.uColor.value.set(light ? this.glassLight : this.glassDark);
       brainRim.strength.value = light ? 0.1 : 0.3;
+      const u = this.paint.uniforms;
+      u.uRim.value = light ? 0.06 : 0.2;
+      u.uMuted.value.set(light ? '#bdb9bb' : '#77747a');
+      u.uOutline.value.set(light ? '#3a2f2c' : '#fff6ef');
       GREY.set(light ? '#b4b9c6' : '#8b8f9a');
       DARK.set(light ? '#a3a9b8' : '#596072');
       DIM.set(light ? '#b9bdc9' : '#6d7282');
@@ -255,6 +307,242 @@ export class BrainModel {
     });
     this.refresh(true);
     return this;
+  }
+
+  /** turn one hemisphere's atlas mesh into a single paintable surface */
+  private addCortexHemi(src: THREE.Mesh, hemi: 'lh' | 'rh') {
+    const g = src.geometry;
+    const index = g.index!;
+    const pos = g.attributes.position;
+    const nor = g.attributes.normal;
+    const col = g.attributes.color;
+    const tris = index.count / 3;
+    const positions = new Float32Array(tris * 9);
+    const normals = new Float32Array(tris * 9);
+    const regions = new Float32Array(tris * 9);
+    const bary = new Float32Array(tris * 9);
+    const shade = new Float32Array(tris * 6);
+    const cornerRegion = new Uint8Array(tris * 3);
+    const vertexRegion = new Uint8Array(pos.count);
+    const scale = col.normalized ? 255 : 1;
+    for (let i = 0; i < pos.count; i++) vertexRegion[i] = Math.round(col.getX(i) * scale);
+    const shadeScale = col.normalized ? 1 : 1 / 255;
+    for (let t = 0; t < tris; t++) {
+      const ids = [index.getX(t * 3), index.getX(t * 3 + 1), index.getX(t * 3 + 2)];
+      const r = ids.map((i) => vertexRegion[i]);
+      for (let k = 0; k < 3; k++) {
+        const i = ids[k], o = t * 9 + k * 3;
+        positions[o] = pos.getX(i); positions[o + 1] = pos.getY(i); positions[o + 2] = pos.getZ(i);
+        normals[o] = nor.getX(i); normals[o + 1] = nor.getY(i); normals[o + 2] = nor.getZ(i);
+        regions[o] = r[0]; regions[o + 1] = r[1]; regions[o + 2] = r[2];
+        bary[o + k] = 1;
+        shade[t * 6 + k * 2] = col.getY(i) * shadeScale;
+        shade[t * 6 + k * 2 + 1] = col.getZ(i) * shadeScale;
+        cornerRegion[t * 3 + k] = r[k];
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geometry.setAttribute('aRegions', new THREE.BufferAttribute(regions, 3));
+    geometry.setAttribute('aBary', new THREE.BufferAttribute(bary, 3));
+    geometry.setAttribute('aShade', new THREE.BufferAttribute(shade, 2));
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+
+    // per-region bookkeeping, plus an invisible sub-mesh per region so other code can still
+    // look regions up by name ("ctx-lh-precentral") and sample points on them
+    const info: CortexHemi['regions'] = [];
+    for (let r = 0; r < APARC.length; r++) {
+      const remap = new Map<number, number>();
+      const rp: number[] = [], rn: number[] = [], ri: number[] = [];
+      const box = new THREE.Box3();
+      for (let t = 0; t < tris; t++) {
+        if (cornerRegion[t * 3] !== r) continue;
+        for (let k = 0; k < 3; k++) {
+          const i = index.getX(t * 3 + k);
+          let j = remap.get(i);
+          if (j === undefined) {
+            j = rp.length / 3;
+            remap.set(i, j);
+            rp.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+            rn.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+            box.expandByPoint(new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)));
+          }
+          ri.push(j);
+        }
+      }
+      info.push({ box, anchor: new THREE.Vector3(), normal: new THREE.Vector3(), count: rp.length / 3 });
+      if (!rp.length) continue;
+      const sub = new THREE.BufferGeometry();
+      sub.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
+      sub.setAttribute('normal', new THREE.Float32BufferAttribute(rn, 3));
+      sub.setIndex(ri);
+      sub.computeBoundingBox();
+      const proxy = new THREE.Mesh(sub);
+      proxy.name = `ctx-${hemi}-${APARC[r]}`;
+      proxy.visible = false;
+      proxy.raycast = () => {};
+      this.group.add(proxy);
+      this.regionProxy.set(`${hemi}-${r}`, sub);
+    }
+
+    const material = createCortexMaterial(this.paint, this.clipPlane) as unknown as THREE.MeshStandardMaterial;
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = `ctx-${hemi}`;
+    const part: Part = {
+      mesh, material, stem: `ctx-${hemi}`, hemi, cortex: true,
+      centroid: geometry.boundingBox!.getCenter(new THREE.Vector3()),
+      explodeDir: new THREE.Vector3(),
+      targetColor: new THREE.Color(1, 1, 1), targetOpacity: 1, targetEmissive: 0, targetOffset: new THREE.Vector3(),
+      ctx: { cornerRegion, basePositions: positions.slice(), explodeDirs: new Float32Array(tris * 3), regions: info, appliedExplode: 0 },
+    };
+    const cap = new THREE.Mesh(
+      geometry,
+      new THREE.MeshBasicMaterial({ color: 0xeadfce, side: THREE.BackSide, clippingPlanes: [this.clipPlane] }),
+    );
+    cap.visible = false;
+    cap.raycast = () => {};
+    mesh.add(cap);
+    part.cap = cap;
+    const pre = new THREE.Mesh(geometry, createCortexDepthMaterial(this.paint, this.clipPlane));
+    pre.visible = false;
+    pre.renderOrder = 3;
+    pre.raycast = () => {};
+    mesh.add(pre);
+    part.prepass = pre;
+    mesh.userData.part = part;
+    this.parts.push(part);
+    this.group.add(mesh);
+  }
+
+  private computeCortexExplode(p: Part, side: number) {
+    const c = p.ctx!;
+    // each lobe drifts away from the brain's centre along the direction of its own centroid
+    const lobeDir = new Map<Structure, THREE.Vector3>();
+    for (const lobe of LOBES) {
+      const sum = new THREE.Vector3();
+      let n = 0;
+      c.regions.forEach((info, r) => {
+        if (this.regionLobe[r] !== lobe || !info.count) return;
+        sum.addScaledVector(info.box.getCenter(new THREE.Vector3()), info.count);
+        n += info.count;
+      });
+      if (!n) continue;
+      const d = sum.divideScalar(n).sub(this.center).normalize().multiplyScalar(3.4);
+      d.x += side * 2.4;
+      lobeDir.set(lobe, d);
+    }
+    const medial = new THREE.Vector3(side * 1.6, 0, 0);
+    const tris = c.cornerRegion.length / 3;
+    for (let t = 0; t < tris; t++) {
+      const lobe = this.regionLobe[c.cornerRegion[t * 3]];
+      const d = (lobe && lobeDir.get(lobe)) || medial;
+      c.explodeDirs[t * 3] = d.x; c.explodeDirs[t * 3 + 1] = d.y; c.explodeDirs[t * 3 + 2] = d.z;
+    }
+  }
+
+  private applyCortexExplode(p: Part, amount: number) {
+    const c = p.ctx!;
+    if (Math.abs(c.appliedExplode - amount) < 1e-4) return;
+    c.appliedExplode = amount;
+    const attr = p.mesh.geometry.attributes.position as THREE.BufferAttribute;
+    const out = attr.array as Float32Array;
+    const base = c.basePositions, dirs = c.explodeDirs;
+    const tris = dirs.length / 3;
+    for (let t = 0; t < tris; t++) {
+      const dx = dirs[t * 3] * amount, dy = dirs[t * 3 + 1] * amount, dz = dirs[t * 3 + 2] * amount;
+      for (let k = 0; k < 9; k += 3) {
+        const o = t * 9 + k;
+        out[o] = base[o] + dx; out[o + 1] = base[o + 1] + dy; out[o + 2] = base[o + 2] + dz;
+      }
+    }
+    attr.needsUpdate = true;
+    p.mesh.geometry.computeBoundingSphere();
+  }
+
+  /** atlas region ids (0–35) that make up a cortical structure */
+  private regionsOf(id: string): number[] {
+    const s = structureById.get(id);
+    if (!s) return [];
+    const out: number[] = [];
+    APARC.forEach((name, r) => { if (s.meshes.includes(`ctx-${name}`)) out.push(r); });
+    return out;
+  }
+
+  private structureBox(id: string, hemi: 'lh' | 'rh' | 'both'): THREE.Box3 {
+    const box = new THREE.Box3();
+    this.partsOf(id)
+      .filter((p) => hemi === 'both' || p.hemi === hemi || p.hemi === 'mid')
+      .forEach((p) => box.union(p.mesh.geometry.boundingBox!));
+    const regions = this.regionsOf(id);
+    if (regions.length) {
+      for (const p of this.parts) {
+        if (!p.ctx || (hemi !== 'both' && p.hemi !== hemi)) continue;
+        for (const r of regions) if (p.ctx.regions[r].count) box.union(p.ctx.regions[r].box);
+      }
+    }
+    return box;
+  }
+
+  /**
+   * A point on the surface of a structure with its outward direction — where a label's
+   * leader line should touch. Cortical structures use the surface vertex nearest their centre.
+   */
+  anchorOf(id: string, hemi: 'lh' | 'rh' = 'lh'): Anchor | null {
+    const key = `${id}:${hemi}`;
+    const hit = this.anchorCache.get(key);
+    if (hit) return hit;
+    const regions = this.regionsOf(id);
+    let anchor: Anchor | null = null;
+    if (regions.length) {
+      const geos = regions.map((r) => this.regionProxy.get(`${hemi}-${r}`)).filter(Boolean) as THREE.BufferGeometry[];
+      const centre = new THREE.Vector3();
+      let n = 0;
+      for (const g of geos) {
+        const a = g.attributes.position;
+        for (let i = 0; i < a.count; i += 3) { centre.x += a.getX(i); centre.y += a.getY(i); centre.z += a.getZ(i); n++; }
+      }
+      if (n) {
+        centre.divideScalar(n);
+        let best = Infinity;
+        const v = new THREE.Vector3(), nn = new THREE.Vector3();
+        anchor = { position: new THREE.Vector3(), normal: new THREE.Vector3() };
+        for (const g of geos) {
+          const a = g.attributes.position, b = g.attributes.normal;
+          for (let i = 0; i < a.count; i++) {
+            v.fromBufferAttribute(a, i);
+            nn.fromBufferAttribute(b, i);
+            // prefer points on the outward-facing crown of a fold over ones buried in a sulcus
+            const outward = nn.dot(v.clone().sub(this.center).normalize());
+            const d = v.distanceToSquared(centre) + (1 - outward) * 2.5;
+            if (d < best) { best = d; anchor.position.copy(v); anchor.normal.copy(nn); }
+          }
+        }
+      }
+    } else {
+      const box = this.structureBox(id, hemi);
+      if (!box.isEmpty()) {
+        const c = box.getCenter(new THREE.Vector3());
+        anchor = { position: c, normal: c.clone().sub(this.center).normalize() };
+      }
+    }
+    if (anchor) this.anchorCache.set(key, anchor);
+    return anchor;
+  }
+
+  /** true when the structure is currently drawn (not hidden, isolated away, or on a hidden hemisphere) */
+  isShown(id: string): boolean {
+    const v = this.view;
+    if (v.hidden.includes(id)) return false;
+    const s = structureById.get(id);
+    if (!s) return false;
+    if (s.parent && v.hidden.includes(s.parent)) return false;
+    if (v.isolated && v.isolated !== id && v.isolated !== s.parent) {
+      const iso = structureById.get(v.isolated);
+      if (!(iso?.kind === 'area' && iso.parent === id)) return false;
+    }
+    return true;
   }
 
   setView(patch: Partial<BrainView>) {
@@ -269,7 +557,6 @@ export class BrainModel {
 
   /** structure a part belongs to at the current granularity */
   private structureOf(p: Part): Structure | undefined {
-    if (p.cortex && p.lobe && this.view.granularity === 'lobes') return p.lobe;
     return p.area;
   }
 
@@ -284,19 +571,22 @@ export class BrainModel {
     const key = `${id}:${hemi}`;
     const hit = this.centroidCache.get(key);
     if (hit) return hit.clone();
-    const ps = this.partsOf(id).filter((p) => hemi === 'both' || p.hemi === hemi || p.hemi === 'mid');
-    const box = new THREE.Box3();
-    ps.forEach((p) => box.union(p.mesh.geometry.boundingBox!));
-    const c = ps.length ? box.getCenter(new THREE.Vector3()) : this.center.clone();
+    const box = this.structureBox(id, hemi);
+    const c = box.isEmpty() ? this.center.clone() : box.getCenter(new THREE.Vector3());
     this.centroidCache.set(key, c);
     return c.clone();
   }
 
   /** bounding radius of a structure, for framing the camera */
   radiusOf(id: string): number {
-    const box = new THREE.Box3();
-    this.partsOf(id).forEach((p) => box.union(p.mesh.geometry.boundingBox!));
+    const box = this.structureBox(id, 'both');
     return box.isEmpty() ? 8 : box.getSize(new THREE.Vector3()).length() / 2;
+  }
+
+  /** structure a cortex region belongs to at the current granularity */
+  private regionStructure(r: number): Structure | undefined {
+    const lobe = this.regionLobe[r];
+    return lobe && this.view.granularity === 'lobes' ? lobe : this.regionArea[r];
   }
 
   pick(ray: THREE.Raycaster): { id: string; point: THREE.Vector3 } | null {
@@ -306,22 +596,42 @@ export class BrainModel {
     for (const h of hits) {
       if (this.clipPlane.distanceToPoint(h.point) < 0) continue;
       const part = h.object.userData.part as Part;
+      if (part.ctx) {
+        if (this.view.glass || part.targetOpacity <= 0.4 || h.faceIndex == null) continue;
+        // nearest corner of the hit triangle decides the region, exactly as the shader does
+        const b = (h as unknown as { barycoord?: THREE.Vector3 }).barycoord;
+        const k = b ? (b.x >= b.y && b.x >= b.z ? 0 : b.y >= b.z ? 1 : 2) : 0;
+        const r = part.ctx.cornerRegion[h.faceIndex * 3 + k];
+        const o = r * 8;
+        if (this.paintTarget[o + 5] < 0.5 || this.paintTarget[o + 6] < 0.5) continue; // hidden or ghosted
+        const s = this.regionStructure(r);
+        if (s) return { id: s.id, point: h.point };
+        continue;
+      }
       const s = this.structureOf(part);
       if (!s) continue;
-      const solid = part.targetOpacity > 0.4 && !(this.view.glass && part.cortex);
-      if (solid) return { id: s.id, point: h.point };
-      if (!fallback && !part.cortex) fallback = { id: s.id, point: h.point };
+      if (part.targetOpacity > 0.4) return { id: s.id, point: h.point };
+      if (!fallback && part.targetOpacity > 0.05) fallback = { id: s.id, point: h.point };
     }
     return fallback;
   }
 
   private refresh(immediate = false) {
     const v = this.view;
-    const sel = v.selected ? structureById.get(v.selected) : undefined;
-    const selParts = new Set(v.selected ? this.partsOf(v.selected) : []);
+    const focusIds = new Set<string>(v.highlight);
+    if (v.selected) focusIds.add(v.selected);
+    const focusParts = new Set([...focusIds].flatMap((id) => this.partsOf(id)));
     const hovParts = new Set(v.hovered ? this.partsOf(v.hovered) : []);
-    const selIsDeep = !!sel && sel.kind !== 'lobe' && sel.kind !== 'area' && sel.kind !== 'fiber';
+    const hasFocus = focusIds.size > 0;
+    // a deep structure in focus: fade the cortex to a ghost so it can be seen
+    const focusDeep = [...focusIds].some((id) => {
+      const k = structureById.get(id)?.kind;
+      return k !== 'lobe' && k !== 'area' && k !== 'fiber';
+    });
     const lit = new Set(v.lit.flatMap((id) => this.partsOf(id)));
+    const shown = (s?: Structure) => !!s && this.isShown(s.id);
+    const opened = v.cortexOpacity < 0.97 || !v.showLeft || !v.showRight || v.clipAxis !== 'none' || v.explode > 0.02
+      || v.hidden.length > 0 || !!v.isolated;
 
     // clipping plane
     const span: Record<ClipAxis, [THREE.Vector3, number]> = {
@@ -335,44 +645,78 @@ export class BrainModel {
     this.clipPlane.constant = c;
     const clipping = v.clipAxis !== 'none';
 
+    // ---- cortex: one paint entry per atlas region
+    const T = this.paintTarget;
+    let ghost = false;
+    for (let r = 0; r < APARC.length; r++) {
+      const area = this.regionArea[r], lobe = this.regionLobe[r];
+      const inFocus = (!!area && focusIds.has(area.id)) || (!!lobe && focusIds.has(lobe.id));
+      const hovered = !!v.hovered && (area?.id === v.hovered || lobe?.id === v.hovered);
+      // colour: an area in focus shows its own colour, otherwise follow the chosen map
+      const byArea = (!!area && focusIds.has(area.id)) || (hovered && area?.id === v.hovered) || v.look === 'areas' || !lobe;
+      tmpC.set((byArea ? area?.color : lobe?.color) ?? '#cfc7bd');
+      let strength = v.look === 'natural' ? 0 : 1;
+      if (hovered) strength = Math.max(strength, 0.62);
+      if (inFocus) strength = 1;
+      // the cut medial face and the corpus callosum are white matter: always pale
+      if (!lobe && !inFocus && !hovered && v.look === 'natural') { tmpC.set('#eadfd2'); strength = 0.78; }
+      const visible = lobe ? shown(lobe) && shown(area) : shown(area);
+      const alpha = focusDeep && !inFocus ? 0.16 : 1;
+      if (alpha < 1) ghost = true;
+      const o = r * 8;
+      T[o] = tmpC.r; T[o + 1] = tmpC.g; T[o + 2] = tmpC.b; T[o + 3] = strength;
+      T[o + 4] = hasFocus && !inFocus ? (v.look === 'natural' ? 0.4 : 0.78) : 0;
+      T[o + 5] = visible ? 1 : 0;
+      T[o + 6] = alpha;
+      T[o + 7] = inFocus || hovered ? 1 : 0;
+    }
+    this.cortexGhost = ghost;
+    this.paint.uniforms.uSeam.value = 1;
+    if (immediate) this.paintNow.set(T);
+
     for (const p of this.parts) {
-      const s = this.structureOf(p);
       const hemiVisible = p.hemi === 'lh' ? v.showLeft : p.hemi === 'rh' ? v.showRight : true;
       let opacity = hemiVisible ? 1 : 0;
-      const base = tmpC.set(s?.color ?? '#cfc7bd');
       let emissive = 0;
+      const useGlass = v.glass && p.cortex;
 
-      if (p.cortex) {
+      if (p.ctx) {
         // the top of the slider range snaps to fully solid; slices are always shown solid
         const solid = v.cortexOpacity > 0.97 || (clipping && v.cortexOpacity > 0.8);
         opacity *= solid ? 1 : v.cortexOpacity;
-        if (sel && !selParts.has(p)) {
-          base.lerp(DIM, 0.78);
-          if (selIsDeep) opacity *= 0.16;
-        }
+        if (v.glass) opacity = hemiVisible ? 1 : 0;
+        tmpC.set('#ffffff');
       } else {
+        const s = this.structureOf(p);
+        tmpC.set(s?.color ?? '#cfc7bd');
+        const inFocus = focusParts.has(p);
+        // outside structures share the cortex's tissue tone until the colour map is switched on
+        if (v.look === 'natural' && !inFocus && !hovParts.has(p)) {
+          if (p.stem.startsWith('cb')) tmpC.copy(TISSUE_CB);
+          else if (p.stem.startsWith('bs')) tmpC.copy(TISSUE_BS);
+          // deep structures keep their colours only when the view is opened up to show them
+          else if (!opened && !hasFocus) tmpC.copy(TISSUE_DEEP);
+        }
         if (!clipping) opacity *= DEEP_OPACITY;
-        if (sel && !selParts.has(p)) base.lerp(selIsDeep ? DARK : GREY, selIsDeep ? 0.8 : 0.6);
+        if (hasFocus && !inFocus) tmpC.lerp(focusDeep ? DARK : GREY, focusDeep ? 0.8 : 0.6);
+        if (inFocus) {
+          // on the pale stage a glow only bleaches the colour; the dimmed neighbours do the highlighting
+          emissive = this.light ? 0.04 : focusDeep ? 0.4 : 0.22;
+          if (hemiVisible) opacity = 1;
+        }
+        if (hovParts.has(p) && !inFocus) emissive = this.light ? 0.07 : 0.14;
+        if (!shown(s)) opacity = 0;
+        if (v.glass) {
+          if (lit.has(p)) { opacity = 0.95; emissive = this.light ? 0.05 : 0.35; }
+          else { opacity *= 0.16; tmpC.lerp(GREY, 0.5); }
+        }
       }
-      if (selParts.has(p)) {
-        // on the pale stage a glow only bleaches the colour; the dimmed neighbours do the highlighting
-        emissive = this.light ? 0.04 : selIsDeep ? 0.4 : 0.22;
-        if (hemiVisible) opacity = 1;
-      }
-      if (hovParts.has(p) && !selParts.has(p)) emissive = this.light ? 0.07 : 0.14;
 
-      if (v.glass) {
-        if (p.cortex) opacity = hemiVisible ? 1 : 0;
-        else if (lit.has(p)) { opacity = 0.95; emissive = this.light ? 0.05 : 0.35; }
-        else { opacity *= 0.16; base.lerp(GREY, 0.5); }
-      }
-
-      p.targetColor.copy(base);
+      p.targetColor.copy(tmpC);
       p.targetOpacity = opacity;
       p.targetEmissive = emissive;
-      p.targetOffset.copy(p.explodeDir).multiplyScalar(v.explode);
+      if (!p.ctx) p.targetOffset.copy(p.explodeDir).multiplyScalar(v.explode);
 
-      const useGlass = v.glass && p.cortex;
       const want = useGlass ? this.glass : p.material;
       if (p.mesh.material !== want) p.mesh.material = want;
       if (p.cap) p.cap.visible = clipping && !useGlass && opacity > 0.98;
@@ -380,9 +724,8 @@ export class BrainModel {
       const side = clipping ? THREE.FrontSide : THREE.DoubleSide;
       if (p.material.side !== side) { p.material.side = side; p.material.needsUpdate = true; }
       if (immediate) {
-        p.material.color.copy(p.targetColor);
+        if (!p.ctx) { p.material.color.copy(p.targetColor); p.material.emissiveIntensity = emissive; }
         p.material.opacity = opacity;
-        p.material.emissiveIntensity = emissive;
         p.mesh.position.copy(p.targetOffset);
         this.applyOpacity(p);
       }
@@ -392,7 +735,7 @@ export class BrainModel {
 
   private applyOpacity(p: Part) {
     const o = p.material.opacity;
-    const transparent = o < 0.985;
+    const transparent = o < 0.985 || (!!p.ctx && this.cortexGhost);
     if (p.material.transparent !== transparent) {
       p.material.transparent = transparent;
       p.material.depthWrite = !transparent;
@@ -407,18 +750,54 @@ export class BrainModel {
 
   update(dt: number) {
     if (this.dirty) this.refresh();
+    this.time += dt;
     const k = 1 - Math.exp(-dt * 9);
+
+    // ease the per-region paint and upload it
+    const now = this.paintNow, target = this.paintTarget;
+    const tint = this.paint.tintData, state = this.paint.stateData;
+    let changed = false;
+    for (let i = 0; i < APARC.length * 8; i++) {
+      const d = target[i] - now[i];
+      if (d === 0) continue;
+      // visibility snaps, everything else eases; colours of unpainted regions jump so they never flash
+      const slot = i % 8;
+      const snap = slot === 5 || (slot < 3 && now[i - slot + 3] < 0.02) || Math.abs(d) < 0.004;
+      now[i] = snap ? target[i] : now[i] + d * k;
+      changed = true;
+    }
+    if (changed) {
+      for (let r = 0; r < APARC.length; r++) {
+        const o = r * 8, q = r * 4;
+        tint[q] = now[o] * 255; tint[q + 1] = now[o + 1] * 255; tint[q + 2] = now[o + 2] * 255; tint[q + 3] = now[o + 3] * 255;
+        state[q] = now[o + 4] * 255; state[q + 1] = now[o + 5] * 255; state[q + 2] = now[o + 6] * 255; state[q + 3] = now[o + 7] * 255;
+      }
+      this.paint.tint.needsUpdate = this.paint.state.needsUpdate = true;
+    }
+    // highlighted regions breathe gently so a scenario step draws the eye
+    const pulsing = this.view.highlight.length > 0;
+    const pulse = pulsing ? (this.light ? 0.05 : 0.16) * (0.5 + 0.5 * Math.sin(this.time * 4.2)) : 0;
+    this.paint.uniforms.uPulse.value += (pulse - this.paint.uniforms.uPulse.value) * Math.min(1, k * 2);
+
+    this.explodeNow += (this.view.explode - this.explodeNow) * k;
+    if (Math.abs(this.view.explode - this.explodeNow) < 0.002) this.explodeNow = this.view.explode;
+
     for (const p of this.parts) {
       const m = p.material;
-      m.color.lerp(p.targetColor, k);
-      m.emissive.copy(m.color);
-      m.emissiveIntensity += (p.targetEmissive - m.emissiveIntensity) * k;
+      if (p.ctx) {
+        this.applyCortexExplode(p, this.explodeNow);
+      } else {
+        m.color.lerp(p.targetColor, k);
+        m.emissive.copy(m.color);
+        const breathe = pulsing && p.targetEmissive > 0.2 ? 0.12 * Math.sin(this.time * 4.2) : 0;
+        m.emissiveIntensity += (p.targetEmissive + breathe - m.emissiveIntensity) * k;
+        p.mesh.position.lerp(p.targetOffset, k);
+      }
       if (Math.abs(m.opacity - p.targetOpacity) > 0.002) {
         m.opacity += (p.targetOpacity - m.opacity) * k;
         if (Math.abs(m.opacity - p.targetOpacity) <= 0.002) m.opacity = p.targetOpacity;
       }
       this.applyOpacity(p);
-      p.mesh.position.lerp(p.targetOffset, k);
     }
   }
 }

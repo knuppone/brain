@@ -91,8 +91,8 @@ export class SceneManager {
     // the light theme has a pale stage: lift the fill light so solids stay clean, not murky
     onTheme((light) => {
       this.renderer.toneMappingExposure = light ? 0.94 : 0.92;
-      this.scene.environmentIntensity = light ? 0.42 : 0.32;
-      hemi.intensity = light ? 0.8 : 0.3;
+      this.scene.environmentIntensity = light ? 0.36 : 0.32;
+      hemi.intensity = light ? 0.6 : 0.3;
       hemi.color.set(light ? 0xffffff : 0xdfe8ff);
       hemi.groundColor.set(light ? 0xb9c0d0 : 0x1a1420);
       key.intensity = light ? 2.1 : 2.5;

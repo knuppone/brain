@@ -2,8 +2,8 @@
 """Build the brain meshes used by Brain Explorer.
 
 Inputs (downloaded by scripts/fetch_sources.sh into a source directory):
-  - fsaverage5 pial surfaces + sulcal depth (FreeSurfer, bundled with nilearn)
-  - Desikan-Killiany labels on fsaverage5 + subcortical surfaces (ENIGMA Toolbox)
+  - FreeSurfer pial surface on the fsaverage mesh (lh.pial, niivue demo images)
+  - Desikan-Killiany labels on fsaverage5 and subcortical surfaces (ENIGMA Toolbox)
   - AAL atlas volume (niivue demo images)
 
 Output: public/models/*.glb in "scene space": centimetres, +X = subject's left,
@@ -104,48 +104,121 @@ def export(meshes, filename):
 
 
 # ----------------------------------------------------------------- cortex
+def fold_depth(v_mm):
+    """How far each vertex sits below the hemisphere's outer envelope, in mm.
+
+    The envelope is the morphological closing of the voxelised surface: it bridges the
+    sulci, so gyral crowns come out near 0 and sulcal fundi 10-20 mm deep.
+    """
+    vox = 1.5
+    lo = v_mm.min(axis=0) - 24
+    ijk = np.round((v_mm - lo) / vox).astype(int)
+    shape = ijk.max(axis=0) + 17
+    shell = np.zeros(shape, bool)
+    shell[ijk[:, 0], ijk[:, 1], ijk[:, 2]] = True
+    shell = ndi.binary_dilation(shell, iterations=1)
+    solid = ndi.binary_fill_holes(shell)
+    hull = ndi.binary_closing(solid, iterations=8)
+    hull = ndi.binary_fill_holes(hull)
+    inside = ndi.distance_transform_edt(hull) * vox
+    c = ((v_mm - lo) / vox).T
+    d = ndi.map_coordinates(inside.astype(np.float32), c, order=1, mode="nearest")
+    return np.clip(d - vox, 0, None)
+
+
+def smooth_scalar(values, faces, n, iters):
+    """Laplacian smoothing of a per-vertex scalar over the mesh."""
+    import scipy.sparse as sp
+    i = np.concatenate([faces[:, 0], faces[:, 1], faces[:, 2], faces[:, 1], faces[:, 2], faces[:, 0]])
+    j = np.concatenate([faces[:, 1], faces[:, 2], faces[:, 0], faces[:, 0], faces[:, 1], faces[:, 2]])
+    A = sp.coo_matrix((np.ones(len(i)), (i, j)), shape=(n, n)).tocsr()
+    A.data[:] = 1
+    deg = np.asarray(A.sum(axis=1)).ravel()
+    v = values.astype(np.float64)
+    for _ in range(iters):
+        v = 0.5 * v + 0.5 * (A @ v) / np.maximum(deg, 1)
+    return v
+
+
+def propagate_labels(labels, faces, n):
+    """Spread labels known on the first len(labels) vertices to all n vertices along mesh edges.
+
+    A multi-source breadth-first search: every vertex takes the label of the labelled vertex
+    that reaches it first, i.e. (approximately) the geodesically nearest one.
+    """
+    import scipy.sparse as sp
+    i = np.concatenate([faces[:, 0], faces[:, 1], faces[:, 2]])
+    j = np.concatenate([faces[:, 1], faces[:, 2], faces[:, 0]])
+    A = sp.coo_matrix((np.ones(len(i), bool), (i, j)), shape=(n, n)).tocsr()
+    A = (A + A.T).tocsr()
+    out = np.full(n, -1, int)
+    out[:len(labels)] = labels
+    frontier = np.arange(len(labels))
+    while len(frontier):
+        nxt = []
+        for v in frontier:
+            nb = A.indices[A.indptr[v]:A.indptr[v + 1]]
+            new = nb[out[nb] < 0]
+            out[new] = out[v]
+            nxt.append(new)
+        frontier = np.concatenate(nxt) if nxt else np.array([], int)
+    return out
+
+
 def build_cortex():
+    """One mesh per hemisphere from the full-resolution FreeSurfer pial surface.
+
+    Geometry: lh.pial on the fsaverage mesh (163,842 vertices), decimated. Region labels are
+    Desikan-Killiany on fsaverage5, whose vertices are the first 10,242 of the full mesh; the
+    rest are filled in along the surface. The right hemisphere is the left one mirrored.
+
+    Per-vertex data is packed into the colour attribute for the cortex shader:
+      R = region id (0-35) / 255, G = fold depth (0-1 for 0-16 mm), B = curvature (0.5 = flat).
+    """
     print("cortex")
-    labels = np.loadtxt(SRC / "aparc_fsa5.csv", delimiter=",").astype(int)
-    fs = SRC / "fsaverage5"
+    from scipy.spatial import cKDTree
+    v_full, f_full = nib.freesurfer.read_geometry(str(SRC / "lh.pial"))
+    v_full, f_full = v_full.astype(np.float64), f_full.astype(np.int64)
+    lab5 = np.loadtxt(SRC / "aparc_fsa5.csv", delimiter=",").astype(int)[:10242]
+    lab_full = propagate_labels(lab5, f_full, len(v_full))
+    # the coarse labels leave blocky borders: a few rounds of neighbourhood majority vote round them off
+    import scipy.sparse as sp
+    ii = np.concatenate([f_full[:, 0], f_full[:, 1], f_full[:, 2], f_full[:, 1], f_full[:, 2], f_full[:, 0]])
+    jj = np.concatenate([f_full[:, 1], f_full[:, 2], f_full[:, 0], f_full[:, 0], f_full[:, 1], f_full[:, 2]])
+    A = sp.coo_matrix((np.ones(len(ii)), (ii, jj)), shape=(len(v_full), len(v_full))).tocsr()
+    A.data[:] = 1
+    A = A + sp.identity(len(v_full)) * 1.5
+    for _ in range(14):
+        votes = A @ np.eye(len(APARC))[lab_full]
+        lab_full = votes.argmax(axis=1)
+    v_mm, faces = decimate(v_full, f_full, 150000)
+    m = trimesh.Trimesh(v_mm, faces, process=True)
+    if m.volume < 0:
+        m.invert()
+    v_mm, faces = np.asarray(m.vertices), np.asarray(m.faces)
+    n = len(v_mm)
+    lab = lab_full[cKDTree(v_full).query(v_mm)[1]]
+    depth = smooth_scalar(fold_depth(v_mm), faces, n, 2)
+    lap = np.stack([smooth_scalar(v_mm[:, k], faces, n, 1) for k in range(3)], axis=1) - v_mm
+    curv = smooth_scalar(-(lap * np.asarray(m.vertex_normals)).sum(axis=1) * 2.0, faces, n, 1)
+    print(f"   {n} vertices, {len(faces)} faces, depth max {depth.max():.1f} mm, curv p1/p99 {np.percentile(curv, 1):.2f}/{np.percentile(curv, 99):.2f}")
+    col = np.zeros((n, 4), np.uint8)
+    col[:, 0] = lab
+    col[:, 1] = np.clip(depth / 16.0, 0, 1) * 255
+    col[:, 2] = np.clip(0.5 + curv * 1.6, 0, 1) * 255
+    col[:, 3] = 255
     out, centroids = [], {}
-    for hi, (hemi, side) in enumerate([("lh", "left"), ("rh", "right")]):
-        g = nib.load(fs / f"pial_{side}.gii.gz")
-        v_mm, faces = g.darrays[0].data.astype(np.float64), g.darrays[1].data.astype(np.int64)
-        sulc = nib.load(fs / f"sulc_{side}.gii.gz").darrays[0].data
-        lab = labels[hi * 10242:(hi + 1) * 10242].copy()
-        if hi == 1:
-            lab = np.where(lab > 0, lab - 35, 0)
-        # one Loop-style refinement: midpoint subdivide, then relax. Gives crisper
-        # region borders and softer gyri from the 10k-vertex template.
-        v2, f2 = trimesh.remesh.subdivide(v_mm, faces)
-        n_old = len(v_mm)
-        # labels / sulc for new midpoints: nearest original vertex along the edge
-        from scipy.spatial import cKDTree
-        idx = cKDTree(v_mm).query(v2)[1]
-        lab2, sulc2 = lab[idx], sulc[idx]
-        # average sulc on new vertices for smooth shading
-        tree_k = cKDTree(v_mm).query(v2, k=2)[1]
-        sulc2[n_old:] = sulc[tree_k[n_old:]].mean(axis=1)
-        v2 = taubin(v2, f2, 4)
-        verts = to_scene(v2)
-        normals = smooth_normals(verts, f2)
-        shade = np.clip(0.86 - 0.52 * sulc2, 0.2, 1.0)  # gyri bright, sulci dark
-        # stored linear (three.js reads vertex colours as linear), so darken with a gamma
-        col = np.repeat((shade ** 1.8 * 255).astype(np.uint8)[:, None], 4, axis=1)
-        col[:, 3] = 255
-        # region per face = majority of its vertex labels
-        fl = lab2[f2]
-        face_lab = np.where(fl[:, 1] == fl[:, 2], fl[:, 1], fl[:, 0])
+    for hemi in ["lh", "rh"]:
+        vv, ff = v_mm.copy(), faces
+        if hemi == "rh":
+            vv[:, 0] *= -1
+            ff = faces[:, ::-1]
+        verts = to_scene(vv)
+        out.append(mesh(verts, ff, f"ctx-{hemi}", smooth_normals(verts, ff), col))
         for li, name in enumerate(APARC):
-            sel = face_lab == li
-            if not sel.any():
-                continue
-            ff = f2[sel]
-            used, inv = np.unique(ff, return_inverse=True)
-            key = f"ctx-{hemi}-{name}"
-            out.append(mesh(verts[used], inv.reshape(-1, 3), key, normals[used], col[used]))
-            centroids[key] = verts[used].mean(axis=0).round(3).tolist()
+            sel = lab == li
+            if sel.any():
+                centroids[f"ctx-{hemi}-{name}"] = verts[sel].mean(axis=0).round(3).tolist()
     export(out, "cortex.glb")
     return centroids
 

@@ -17,7 +17,7 @@ export interface TourStep {
 }
 
 const sel = (level: LevelId, id: string | null) => useCore.getState().select(level, id);
-const brainDefaults = { granularity: 'lobes' as const, cortexOpacity: 0.88, showLeft: true, showRight: true, explode: 0, clipAxis: 'none' as const, clipPos: 0 };
+const brainDefaults = { look: 'natural' as const, granularity: 'lobes' as const, hidden: [], isolated: null, highlight: [], cortexOpacity: 1, showLeft: true, showRight: true, explode: 0, clipAxis: 'none' as const, clipPos: 0 };
 
 export const TOUR: TourStep[] = [
   {

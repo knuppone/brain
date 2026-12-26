@@ -66,9 +66,9 @@ export class BrainLevel extends Level {
       return;
     }
     this.brain.setView({
-      granularity, selected, hovered: this.hovered, cortexOpacity: b.cortexOpacity, showLeft: b.showLeft,
+      look: b.look, granularity, selected, hovered: this.hovered, cortexOpacity: b.cortexOpacity, showLeft: b.showLeft,
       showRight: b.showRight, explode: b.explode, clipAxis: b.clipAxis, clipPos: b.clipPos, glass: false,
-      lit: [],
+      hidden: b.hidden, isolated: b.isolated, highlight: b.highlight, lit: [],
     });
   }
 

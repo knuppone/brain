@@ -1,8 +1,13 @@
 import { create } from 'zustand';
-import type { ClipAxis, Granularity } from '../scene/BrainModel';
+import type { ClipAxis, Granularity, Look } from '../scene/BrainModel';
 
 interface BrainState {
+  look: Look;
   granularity: Granularity;
+  hidden: string[];
+  isolated: string | null;
+  highlight: string[];
+  labels: boolean;
   cortexOpacity: number;
   showLeft: boolean;
   showRight: boolean;
@@ -13,8 +18,13 @@ interface BrainState {
 }
 
 export const useBrain = create<BrainState>((set) => ({
+  look: 'natural',
   granularity: 'lobes',
-  cortexOpacity: 0.88,
+  hidden: [],
+  isolated: null,
+  highlight: [],
+  labels: true,
+  cortexOpacity: 1,
   showLeft: true,
   showRight: true,
   explode: 0,
