@@ -246,6 +246,34 @@ kbd {
 .cta small { color: var(--dim); font-size: 12.5px; }
 .cta .arrow { color: var(--accent); font-size: 18px; }
 
+/* tabs + structure tree (brain panel) */
+.tabs { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: rgb(var(--fg-rgb) / 0.06); margin-top: 16px; }
+.tabs button { flex: 1; padding: 7px 10px; border-radius: 8px; color: var(--dim); font-size: 13px; font-weight: 600; }
+.tabs button:hover { color: var(--text); }
+.tabs button.on { background: var(--panel-solid); color: var(--text-strong); box-shadow: 0 1px 4px var(--shadow); }
+.hint { color: var(--dim); font-size: 13px; margin-top: 12px; text-wrap: pretty; }
+.tree { margin-top: 6px; }
+.tree-head { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 6px; }
+.tree-head h3 { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); font-weight: 650; }
+.tree-reset { font-size: 12px; color: var(--accent); padding: 2px 8px; border-radius: 6px; }
+.tree-reset:hover { background: rgb(var(--accent-rgb) / 0.1); }
+.tree-row { display: flex; align-items: center; gap: 2px; border-radius: 9px; padding-right: 4px; }
+.tree-row:hover, .tree-row.hot { background: rgb(var(--fg-rgb) / 0.06); }
+.tree-row.off .tree-main { opacity: 0.45; }
+.tree-twist { width: 18px; flex: none; color: var(--faint); font-size: 11px; text-align: center; padding: 6px 0; }
+.tree-twist:hover { color: var(--text); }
+.tree-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 12px 1fr; gap: 9px; align-items: center; text-align: left; padding: 7px 4px; }
+.tree-main i { width: 10px; height: 10px; border-radius: 50%; }
+.tree-main b { font-weight: 600; font-size: 13.5px; display: block; line-height: 1.25; }
+.tree-main small { color: var(--dim); font-size: 12px; display: block; line-height: 1.3; }
+.tree-acts { display: flex; gap: 1px; opacity: 0; transition: opacity 0.12s; }
+.tree-row:hover .tree-acts, .tree-row:focus-within .tree-acts, .tree-acts:has(.on) { opacity: 1; }
+.tree-acts button { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--faint); }
+.tree-acts button:hover { color: var(--text); background: rgb(var(--fg-rgb) / 0.1); }
+.tree-acts button.on { color: var(--accent); }
+.btn.on { border-color: var(--accent); color: var(--accent); }
+@media (hover: none) { .tree-acts { opacity: 1; } }
+
 /* --------------------------------------------------------------- controls */
 .dock {
   position: absolute; left: calc(var(--rail-w) + 40px); right: calc(var(--panel-w) + 32px); bottom: 14px; z-index: 4;

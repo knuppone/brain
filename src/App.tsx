@@ -7,6 +7,8 @@ import { useBrain } from './state/brainState';
 import { useTheme } from './state/theme';
 import { DiveHint, HoverTip, Loading, ScaleRail, TopBar } from './ui/Chrome';
 import { Overlays } from './ui/Overlays';
+import { ViewWidget } from './ui/ViewWidget';
+import { FindIt } from './ui/FindIt';
 
 declare global {
   interface Window { __brain?: Record<string, unknown> & { manager: SceneManager; core: typeof useCore } }
@@ -67,6 +69,8 @@ export function App() {
         {panelOpen ? '›' : '‹'}
       </button>
       <div className="dock"><div className="dock-inner"><Dock /></div></div>
+      {level === 'brain' && <ViewWidget />}
+      {level === 'brain' && <FindIt />}
       <DiveHint />
       <HoverTip />
       <Overlays />

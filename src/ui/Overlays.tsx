@@ -3,6 +3,7 @@ import { LEVELS, useCore } from '../state/store';
 import { search } from '../content/searchIndex';
 import { TOUR } from '../content/tour';
 import { QUIZ } from '../content/quiz';
+import { startFindIt } from './FindIt';
 
 const levelName = (id: string) => LEVELS.find((l) => l.id === id)?.name ?? id;
 
@@ -134,6 +135,12 @@ function Quiz() {
           <h2>Quick quiz · {levelName(level)}</h2>
           <button className="btn" onClick={close}>Close</button>
         </div>
+        {level === 'brain' && (
+          <button className="cta" style={{ margin: '14px 20px 0', width: 'auto' }} onClick={() => { close(); startFindIt(); }}>
+            <span><b>Find it on the brain</b><small>A hands-on round: we name a job, you click the region</small></span>
+            <span className="arrow">→</span>
+          </button>
+        )}
         <div className="modal-body pad">
           {done ? (
             <>

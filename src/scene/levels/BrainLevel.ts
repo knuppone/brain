@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { Level, type CameraHome } from '../Level';
 import { BrainModel } from '../BrainModel';
 import { useCore } from '../../state/store';
-import { useBrain } from '../../state/brainState';
+import { brainCamera, brainPick, useBrain, type ViewPreset } from '../../state/brainState';
+import { BrainCallouts } from '../BrainCallouts';
+import { onTheme } from '../theme3d';
 import { structureById } from '../../content/regions';
 
 export class BrainLevel extends Level {
@@ -21,16 +23,57 @@ export class BrainLevel extends Level {
   /** set when a click in the 3D view made the selection, so we do not fly the camera */
   private clickSelected = false;
   private autoHid: 'left' | null = null;
+  private callouts!: BrainCallouts;
+  private shadow!: THREE.Mesh;
+  /** the brain turns slowly until the user first touches it */
+  private idleSpin = true;
+  /** true after a double-click drilled from a lobe into its areas */
+  private drilled = false;
 
   protected async load() {
     this.brain = await BrainModel.load((p) => this.ctx.progress(p));
+    this.callouts = new BrainCallouts(this.brain, this.ctx);
+    // a soft pool under the brain grounds it on the stage
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.55, 'rgba(255,255,255,0.35)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 256, 256);
+    this.shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(30, 30),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, toneMapped: false }),
+    );
+    this.shadow.rotation.x = -Math.PI / 2;
+    this.shadow.position.set(0, -8.6, -1.6);
+    this.shadow.renderOrder = -1;
+    this.shadow.raycast = () => {};
+    this.root.add(this.shadow);
   }
 
   enter() {
     this.root.add(this.brain.group);
     this.sync();
+    this.callouts.enter();
+    brainCamera.active = true;
+    const stopSpin = () => { this.idleSpin = false; };
+    const el = this.ctx.renderer.domElement;
+    el.addEventListener('pointerdown', stopSpin);
+    el.addEventListener('wheel', stopSpin, { passive: true });
     this.unsub.push(
-      useBrain.subscribe(() => this.sync()),
+      () => { el.removeEventListener('pointerdown', stopSpin); el.removeEventListener('wheel', stopSpin); },
+      onTheme((light) => {
+        const m = this.shadow.material as THREE.MeshBasicMaterial;
+        m.color.set(light ? '#5b6680' : '#7f95d8');
+        m.opacity = light ? 0.3 : 0.1;
+      }),
+      useBrain.subscribe((n, p) => {
+        if (n.viewPreset && n.viewPreset !== p.viewPreset) this.applyPreset(n.viewPreset.name);
+        this.sync();
+      }),
       useCore.subscribe((s, p) => {
         if (s.selection.brain !== p.selection.brain) {
           this.onSelection(s.selection.brain);
@@ -51,22 +94,45 @@ export class BrainLevel extends Level {
     this.unsub = [];
     this.hovered = null;
     this.brain.setView({ hovered: null });
+    this.callouts.exit();
+    brainCamera.active = false;
+    this.ctx.controls.autoRotate = false;
+  }
+
+  /** one-click camera views from the view widget */
+  private applyPreset(name: ViewPreset) {
+    this.idleSpin = false;
+    const b = useBrain.getState();
+    const t = this.home.target.clone();
+    const dirs: Record<ViewPreset, [number, number, number]> = {
+      left: [1, 0.06, 0.02], right: [-1, 0.06, 0.02], front: [0.02, 0.05, 1], back: [0.02, 0.1, -1],
+      top: [0.01, 1, 0.12], bottom: [0.01, -1, 0.12], inside: [1, 0.12, 0.06], home: [0, 0, 0],
+    };
+    if (name === 'inside') {
+      // look at the inner face of the right hemisphere: the left one steps aside
+      if (b.showLeft) { b.set({ showLeft: false, showRight: true }); this.autoHid = 'left'; }
+    } else if (this.autoHid) {
+      b.set({ showLeft: true });
+      this.autoHid = null;
+    }
+    if (name === 'home') { void this.ctx.flyTo(this.home.position, this.home.target, 0.9); return; }
+    const dir = new THREE.Vector3(...dirs[name]).normalize();
+    void this.ctx.flyTo(t.clone().addScaledVector(dir, 46), t, 0.9);
   }
 
   private sync() {
     const b = useBrain.getState();
     let selected = useCore.getState().selection.brain;
-    // show the selected structure at whichever granularity it lives on
-    let granularity = b.granularity;
+    // clicks pick areas when the area map is on or an area is selected, lobes otherwise
     const s = selected ? structureById.get(selected) : undefined;
-    if (s?.kind === 'area') granularity = 'areas';
-    if (s?.kind === 'lobe') granularity = 'lobes';
+    const granularity = s?.kind === 'area' || (b.look === 'areas' && s?.kind !== 'lobe') ? 'areas' : s?.kind === 'lobe' || !this.drilled ? 'lobes' : 'areas';
+    if (!s) this.drilled = false;
     if (granularity !== b.granularity) {
       useBrain.getState().set({ granularity });
       return;
     }
     this.brain.setView({
-      look: b.look, granularity, selected, hovered: this.hovered, cortexOpacity: b.cortexOpacity, showLeft: b.showLeft,
+      look: b.look, granularity, selected, hovered: this.hovered ?? b.uiHover, cortexOpacity: b.cortexOpacity, showLeft: b.showLeft,
       showRight: b.showRight, explode: b.explode, clipAxis: b.clipAxis, clipPos: b.clipPos, glass: false,
       hidden: b.hidden, isolated: b.isolated, highlight: b.highlight, lit: [],
     });
@@ -114,7 +180,14 @@ export class BrainLevel extends Level {
   }
 
   update(dt: number) {
+    const core = useCore.getState();
+    this.ctx.controls.autoRotate = this.idleSpin && !core.selection.brain && core.tourStep === null
+      && !useBrain.getState().highlight.length;
+    this.ctx.controls.autoRotateSpeed = 0.55;
     this.brain.update(dt);
+    this.callouts.update(dt);
+    const q = this.ctx.camera.quaternion;
+    brainCamera.quaternion.x = q.x; brainCamera.quaternion.y = q.y; brainCamera.quaternion.z = q.z; brainCamera.quaternion.w = q.w;
   }
 
   onHover(ray: THREE.Raycaster | null) {
@@ -131,6 +204,7 @@ export class BrainLevel extends Level {
 
   onClick(ray: THREE.Raycaster) {
     const hit = this.brain.pick(ray);
+    if (brainPick.handler?.(hit?.id ?? null)) return;
     const cur = useCore.getState().selection.brain;
     this.clickSelected = true;
     const next = hit?.id ?? null;
@@ -145,12 +219,10 @@ export class BrainLevel extends Level {
     // double-click a lobe to drill into its areas; otherwise frame the structure
     const s = structureById.get(hit.id);
     if (s?.kind === 'lobe') {
-      useBrain.getState().set({ granularity: 'areas' });
-      this.clickSelected = true;
-      useBrain.getState().set({ granularity: 'areas' });
-      const again = this.brain.pick(ray);
+      this.drilled = true;
       this.brain.setView({ granularity: 'areas' });
-      const fine = this.brain.pick(ray) ?? again;
+      const fine = this.brain.pick(ray);
+      this.clickSelected = true;
       useCore.getState().select('brain', fine?.id ?? hit.id);
       this.clickSelected = false;
       return;

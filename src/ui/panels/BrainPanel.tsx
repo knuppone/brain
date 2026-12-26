@@ -1,5 +1,8 @@
 import { useCore } from '../../state/store';
 import { useBrain } from '../../state/brainState';
+import { StructureTree } from '../StructureTree';
+import { ScenarioPanel } from '../ScenarioPanel';
+import { useState } from 'react';
 import { areasOf, DEEP, LOBES, structureById } from '../../content/regions';
 import { Bullets, Callout, Chip, DiveCTA, Divider, Header, Row, Section, Segmented, Slider, Toggle } from '../kit';
 
@@ -42,33 +45,28 @@ export function BrainPanel() {
       </>
     );
   }
-  const groups = ['Diencephalon', 'Limbic system', 'Basal ganglia', 'Hindbrain', 'Brainstem', 'White matter', 'Fluid spaces'];
+  return <BrainOverview />;
+}
+
+function BrainOverview() {
+  const tab = useBrain((b) => b.tab);
+  const goTo = useCore((c) => c.goTo);
   return (
     <>
       <Header eyebrow="Level 1 · Brain" title="One organ, many specialists"
-        lede="About 1.4 kg and 86 billion neurons. Different regions do different jobs — click any part to meet it." />
-      <Section title="How it is protected">
-        <Callout label="Before you start">
-          The brain is as soft as tofu. It sits inside the skull, wrapped in three membranes (dura, arachnoid, pia) and
-          floating in cerebrospinal fluid, which makes its 1.4 kg feel like 50 g.
-        </Callout>
-      </Section>
-      <Section title="Cerebral cortex — the folded outer sheet">
-        <div className="list">
-          {LOBES.map((l) => <Row key={l.id} title={l.name} sub={l.tagline} color={l.color} onClick={() => pick(l.id)} />)}
-        </div>
-      </Section>
-      {groups.map((g) => {
-        const items = DEEP.filter((d) => d.parent === g);
-        if (!items.length) return null;
-        return (
-          <Section key={g} title={g}>
-            <div className="list">
-              {items.map((d) => <Row key={d.id} title={d.name} sub={d.tagline} color={d.color} onClick={() => pick(d.id)} />)}
-            </div>
-          </Section>
-        );
-      })}
+        lede="About 1.4 kg and 86 billion neurons, floating in fluid inside the skull. Different regions do different jobs." />
+      <div className="tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'explore'} className={tab === 'explore' ? 'on' : ''}
+          onClick={() => useBrain.getState().set({ tab: 'explore' })}>Explore</button>
+        <button role="tab" aria-selected={tab === 'action'} className={tab === 'action' ? 'on' : ''}
+          onClick={() => useBrain.getState().set({ tab: 'action' })}>In action</button>
+      </div>
+      {tab === 'explore' ? (
+        <>
+          <p className="hint">Point at the brain to see what is there. Click to learn about it; double-click a lobe to go deeper.</p>
+          <StructureTree />
+        </>
+      ) : <ScenarioPanel />}
       <DiveCTA title="Next: systems" sub="See how these regions talk to each other" onClick={() => goTo('systems')} />
     </>
   );
@@ -76,22 +74,29 @@ export function BrainPanel() {
 
 export function BrainDock() {
   const b = useBrain();
+  const [more, setMore] = useState(false);
+  const changed = b.hidden.length > 0 || !!b.isolated;
   return (
     <>
-      <Segmented label="Colour by" value={b.granularity} onChange={(v) => { useCore.getState().select('brain', null); b.set({ granularity: v }); }}
-        options={[{ id: 'lobes', label: 'Lobes' }, { id: 'areas', label: 'Areas' }]} />
+      <Segmented label="Look" value={b.look} onChange={(v) => b.set({ look: v })}
+        options={[{ id: 'natural', label: 'Natural' }, { id: 'lobes', label: 'Lobes' }, { id: 'areas', label: 'Areas' }]} />
       <Divider />
-      <Slider label="Cortex" value={b.cortexOpacity} onChange={(v) => b.set({ cortexOpacity: v })}
-        format={(v) => (v < 0.05 ? 'hidden' : v > 0.97 ? 'solid' : `${Math.round(v * 100)}%`)} />
-      <Slider label="Explode" value={b.explode} onChange={(v) => b.set({ explode: v })} />
-      <Divider />
-      <Toggle label="Left" on={b.showLeft} onChange={(v) => b.set({ showLeft: v })} />
-      <Toggle label="Right" on={b.showRight} onChange={(v) => b.set({ showRight: v })} />
-      <Divider />
-      <Segmented label="Slice" value={b.clipAxis} onChange={(v) => b.set({ clipAxis: v, clipPos: 0 })}
-        options={[{ id: 'none', label: 'Off' }, { id: 'sagittal', label: 'Side' }, { id: 'coronal', label: 'Front' }, { id: 'axial', label: 'Top' }]} />
-      {b.clipAxis !== 'none' && (
-        <Slider label="" value={b.clipPos} min={-1} max={1} onChange={(v) => b.set({ clipPos: v })} />
+      <Toggle label="Labels" on={b.labels} onChange={(v) => b.set({ labels: v })} />
+      <Slider label="See inside" value={1 - b.cortexOpacity} onChange={(v) => b.set({ cortexOpacity: 1 - v })} />
+      {changed && <button className="btn" onClick={() => b.set({ hidden: [], isolated: null })}>Show all</button>}
+      <button className={`btn ${more ? 'on' : ''}`} aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Less' : 'More'}</button>
+      {more && (
+        <>
+          <Divider />
+          <Slider label="Pull apart" value={b.explode} onChange={(v) => b.set({ explode: v })} />
+          <Toggle label="Left half" on={b.showLeft} onChange={(v) => b.set({ showLeft: v })} />
+          <Toggle label="Right half" on={b.showRight} onChange={(v) => b.set({ showRight: v })} />
+          <Segmented label="Slice" value={b.clipAxis} onChange={(v) => b.set({ clipAxis: v, clipPos: 0 })}
+            options={[{ id: 'none', label: 'Off' }, { id: 'sagittal', label: 'Side' }, { id: 'coronal', label: 'Front' }, { id: 'axial', label: 'Top' }]} />
+          {b.clipAxis !== 'none' && (
+            <Slider label="" value={b.clipPos} min={-1} max={1} onChange={(v) => b.set({ clipPos: v })} />
+          )}
+        </>
       )}
     </>
   );
