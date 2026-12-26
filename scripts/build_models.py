@@ -223,6 +223,12 @@ def build_cortex():
     A = sp.coo_matrix((np.ones(len(i)), (i, j)), shape=(n, n)).tocsr() + sp.identity(n) * 1.5
     for _ in range(22):
         lab = (A @ np.eye(len(APARC))[lab]).argmax(axis=1)
+    # the atlas lumps the whole inner wall together: keep the arch under the cingulate gyrus as
+    # corpus callosum, and mark the rest 0 (the app leaves it open to show the deep structures)
+    wall = np.isin(lab, [0, 4])
+    cingulate = V[np.isin(lab, [2, 10, 23, 26])]
+    arch = (cKDTree(cingulate).query(V)[0] < 8.5) & (V[:, 2] > -4)
+    lab[wall] = np.where(arch[wall], 4, 0)
     area = np.bincount(lab, minlength=len(APARC))
     groove = np.clip((smooth_scalar(dist, F, n, 3) - 1.2) / 3.0, 0, 1)
     medial = np.clip(smooth_scalar(np.isin(lab, [0, 4]).astype(float), F, n, 14) * 1.4, 0, 1)

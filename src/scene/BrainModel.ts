@@ -168,6 +168,8 @@ export class BrainModel {
   private regionArea: (Structure | undefined)[] = [];
   private regionLobe: (Structure | undefined)[] = [];
   private cortexGhost = false;
+  /** the texture is behind `paintNow` and must be uploaded even if nothing moves */
+  private paintStale = true;
   private time = 0;
   private anchorCache = new Map<string, Anchor>();
   private static instance: Promise<BrainModel> | null = null;
@@ -681,7 +683,7 @@ export class BrainModel {
       m.emissiveIntensity = this.light ? 0.05 : 0.18;
     }
     this.paint.uniforms.uSeam.value = 1;
-    if (immediate) this.paintNow.set(T);
+    if (immediate) { this.paintNow.set(T); this.paintStale = true; }
 
     for (const p of this.parts) {
       const hemiVisible = p.hemi === 'lh' ? v.showLeft : p.hemi === 'rh' ? v.showRight : true;
@@ -768,7 +770,8 @@ export class BrainModel {
     // ease the per-region paint and upload it
     const now = this.paintNow, target = this.paintTarget;
     const tint = this.paint.tintData, state = this.paint.stateData;
-    let changed = false;
+    let changed = this.paintStale;
+    this.paintStale = false;
     for (let i = 0; i < APARC.length * 8; i++) {
       const d = target[i] - now[i];
       if (d === 0) continue;

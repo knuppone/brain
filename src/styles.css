@@ -507,6 +507,7 @@ input[type='range']::-moz-range-thumb {
 .viewer .inside { padding: 6px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 600; }
 .viewer .inside:hover { border-color: var(--accent); }
 @media (min-width: 861px) { .panel .tabs { display: none; } }
+@media (min-width: 861px) and (max-width: 1280px) { .viewer { bottom: 128px; } }
 @media (max-height: 700px) { .viewer .globe { display: none; } }
 @media (prefers-reduced-motion: reduce) { .moment, .player-bars .now.run i { transition: none; animation: none; } }
 
