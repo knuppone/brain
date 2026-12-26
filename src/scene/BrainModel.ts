@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { AREAS, DEEP, LOBES, structureById, type Structure } from '../content/regions';
 import { onTheme, setGlowBlend } from './theme3d';
@@ -9,9 +10,11 @@ export const mni = (x: number, y: number, z: number) => new THREE.Vector3(-x / 1
 
 export const modelUrl = (file: string) => `${import.meta.env.BASE_URL}models/${file}`;
 
+const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
+
 export function loadGLB(file: string): Promise<THREE.Group> {
   return new Promise((resolve, reject) => {
-    new GLTFLoader().load(modelUrl(file), (g) => resolve(g.scene), undefined, reject);
+    new GLTFLoader().setDRACOLoader(draco).load(modelUrl(file), (g) => resolve(g.scene), undefined, reject);
   });
 }
 

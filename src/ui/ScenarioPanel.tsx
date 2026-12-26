@@ -3,6 +3,7 @@ import { SCENARIOS } from '../content/scenarios';
 import { useBrain } from '../state/brainState';
 import { useCore } from '../state/store';
 import { startFindIt } from './FindIt';
+import { tap } from './touch';
 
 export function startScenario(id: string) {
   useCore.getState().select('brain', null);
@@ -26,7 +27,7 @@ export function ScenarioPanel() {
       <h3>Test yourself</h3>
       <button className="moment find" onClick={startFindIt}>
         <span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /><path d="M12 1v4M12 19v4M1 12h4M19 12h4" /></svg></span>
-        <span><b>Find it on the brain</b><small>We name the job, you click the place</small></span>
+        <span><b>Find it on the brain</b><small>{tap('We name the job, you click the place')}</small></span>
       </button>
     </div>
   );

@@ -561,3 +561,7 @@ input[type='range']::-moz-range-thumb {
   .tb-btn { flex: none; }
   .topbar .tb-btn[aria-label='Reset view'] { display: none; }
 }
+
+.share { position: relative; }
+.copied { position: absolute; top: 42px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 12.5px; padding: 6px 11px; border-radius: 9px; background: var(--panel-solid); border: 1px solid var(--line-strong); }
+.hint a { color: var(--accent); }

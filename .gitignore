@@ -5,3 +5,5 @@ dist
 __pycache__
 .claude/worktrees/
 .sources/
+__pycache__/
+public/models/centroids.json

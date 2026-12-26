@@ -1,3 +1,4 @@
+import { isTouch } from '../touch';
 import { useCore } from '../../state/store';
 import { useBrain } from '../../state/brainState';
 import { StructureTree } from '../StructureTree';
@@ -63,11 +64,12 @@ function BrainOverview() {
       </div>
       {tab === 'explore' || window.innerWidth > 860 ? (
         <>
-          <p className="hint">Point at the brain to see what is there. Click to learn about it; double-click a lobe to go deeper.</p>
+          <p className="hint">{isTouch ? 'Tap any part of the brain to learn about it. Double-tap a lobe to go deeper.' : 'Point at the brain to see what is there. Click to learn about it; double-click a lobe to go deeper.'}</p>
           <StructureTree />
         </>
       ) : <ScenarioPanel />}
       <DiveCTA title="Next: systems" sub="See how these regions talk to each other" onClick={() => goTo('systems')} />
+      <p className="hint"><a href="./learn/">Read about every part, without the 3D</a> · <a href="./teachers/">For teachers</a></p>
     </>
   );
 }

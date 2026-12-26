@@ -8,8 +8,10 @@ available neuroimaging data. Nothing was sculpted by hand except where noted.
 | Cortex (`cortex.glb`) | FreeSurfer **pial surface** on the fsaverage mesh (`lh.pial`) from the [NiiVue](https://github.com/niivue/niivue) demo images, **re-sculpted**: the outer envelope and main sulci are measured, the small folds are generated | FreeSurfer Software License; NiiVue is BSD-2 |
 | Cortical regions | **Desikan–Killiany** atlas (Desikan et al., 2006) labels on fsaverage5, from the [ENIGMA Toolbox](https://github.com/MICA-MNI/ENIGMA), spread to the full mesh along the surface and smoothed | BSD-3 |
 | Deep structures (`subcortical.glb`) | Subcortical surfaces from the ENIGMA Toolbox (thalamus, caudate, putamen, pallidum, accumbens, amygdala, hippocampus, lateral ventricles) | BSD-3 |
-| Cerebellum (`cerebellum.glb`) | **AAL** atlas (Tzourio-Mazoyer et al., 2002), from the [NiiVue](https://github.com/niivue/niivue) demo images | AAL is free for research/education use; NiiVue is BSD-2 |
-| Brainstem (`brainstem.glb`), hypothalamus | Sculpted procedurally from published MNI landmarks (no open surface was available) | — |
+| Cerebellum (`cerebellum.glb`), brainstem (`brainstem.glb`), hypothalamus | Sculpted by the pipeline from textbook proportions and landmarks | — |
+
+Full licence texts ship with the app in `public/licenses/`. The FreeSurfer-derived cortex is a
+**modified version** and is not the original FreeSurfer data.
 
 Notes on fidelity:
 
@@ -27,4 +29,4 @@ textbook anatomy and physiology (e.g. Kandel et al., *Principles of Neural Scien
 al., *Neuroscience*; Hodgkin & Huxley, 1952). Sizes are exaggerated where it helps legibility;
 the in-app text says so where that matters.
 
-Brain Explorer is an educational tool, not a medical reference.
+Brain to Synapse is an educational tool, not a medical reference.

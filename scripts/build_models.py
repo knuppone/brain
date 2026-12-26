@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Build the brain meshes used by Brain Explorer.
+"""Build the brain meshes used by Brain to Synapse.
 
 Inputs (downloaded by scripts/fetch_sources.sh into a source directory):
   - FreeSurfer pial surface on the fsaverage mesh (lh.pial, niivue demo images)
   - Desikan-Killiany labels on fsaverage5 and subcortical surfaces (ENIGMA Toolbox)
-  - AAL atlas volume (niivue demo images)
 
 Output: public/models/*.glb in "scene space": centimetres, +X = subject's left,
 +Y = up, +Z = front (so a camera on +Z looks at the face).
@@ -303,31 +302,35 @@ def build_subcortical():
 
 # ------------------------------------------------------------- cerebellum
 def build_cerebellum():
+    """Sculpted from textbook proportions (about 10.5 cm wide, 5.5 cm deep, 4.5 cm tall):
+    two hemispheres joined by a narrower vermis, with a notch at the back and a hollow in front
+    where the brainstem sits. The leaflets are drawn by the app's shader."""
     print("cerebellum")
-    img = nib.load(SRC / "aal.nii.gz")
-    d = np.asarray(img.dataobj)
-    out, centroids = [], {}
-    groups = {
-        "cb-lh": [91, 93, 95, 97, 99, 101, 103, 105, 107],
-        "cb-rh": [92, 94, 96, 98, 100, 102, 104, 106, 108],
-        "cb-vermis": list(range(109, 117)),
-    }
-    whole = np.isin(d, sum(groups.values(), []))
-    whole = ndi.binary_closing(whole, iterations=2)
-    v_mm, f = volume_surface(whole, img.affine, 0.5, sigma=1.0, target=26000, smooth=6)
-    # assign each face to hemisphere / vermis by nearest labelled voxel
-    lab_vol = np.zeros(d.shape, dtype=np.uint8)
-    for gi, ids in enumerate(groups.values(), start=1):
-        lab_vol[np.isin(d, ids)] = gi
-    nearest = ndi.distance_transform_edt(lab_vol == 0, return_distances=False, return_indices=True)
-    cent = v_mm[f].mean(axis=1)
-    ijk = np.round(nib.affines.apply_affine(np.linalg.inv(img.affine), cent)).astype(int)
-    ijk = np.clip(ijk, 0, np.array(d.shape) - 1)
-    ni = nearest[:, ijk[:, 0], ijk[:, 1], ijk[:, 2]]
-    face_lab = lab_vol[ni[0], ni[1], ni[2]]
+    lo, shape = np.array([-64.0, -106.0, -70.0]), (129, 84, 76)
+    x, y, z = np.meshgrid(*[np.arange(n) + o for n, o in zip(shape, lo)], indexing="ij")
+
+    def blob(cx, cy, cz, rx, ry, rz, tilt=0.0):
+        dy, dz = y - cy, z - cz
+        c, s_ = np.cos(tilt), np.sin(tilt)
+        return 1 - np.sqrt(((x - cx) / rx) ** 2 + ((c * dy + s_ * dz) / ry) ** 2 + ((-s_ * dy + c * dz) / rz) ** 2)
+
+    def union(*fields, k=0.09):
+        return k * np.log(sum(np.exp(f / k) for f in fields))
+
+    halves = [f for sx in (-1, 1) for f in (
+        blob(sx * 25, -66, -35, 28, 27, 19, 0.25), blob(sx * 17, -60, -44, 17, 19, 15), blob(sx * 14, -60, -24, 17, 22, 13, 0.35))]
+    field = union(*halves, blob(0, -62, -28, 12, 21, 19), k=0.07)
+    field -= 0.55 * np.exp(-(x / 6.0) ** 2 - ((y + 95) / 12.0) ** 2)  # notch at the back
+    field -= 0.9 * np.exp(-(x / 13.0) ** 2 - ((y + 36) / 9.0) ** 2)  # room for the brainstem
+    aff = np.eye(4)
+    aff[:3, 3] = lo
+    v_mm, f = volume_surface(field, aff, 0.0, sigma=1.2, target=26000, smooth=6)
+    cx = v_mm[f].mean(axis=1)[:, 0]
+    face_lab = np.where(np.abs(cx) < 6, 2, np.where(cx < 0, 0, 1))
     verts = to_scene(v_mm)
     normals = smooth_normals(verts, f)
-    for gi, key in enumerate(groups.keys(), start=1):
+    out, centroids = [], {}
+    for gi, key in enumerate(["cb-lh", "cb-rh", "cb-vermis"]):
         ff = f[face_lab == gi]
         used, inv = np.unique(ff, return_inverse=True)
         out.append(mesh(verts[used], inv.reshape(-1, 3), key, normals[used]))
@@ -408,4 +411,4 @@ if __name__ == "__main__":
         if r:
             cents.update(r)
     meta_path.write_text(json.dumps(cents, indent=0))
-    print("done")
+    print("done; compress with: npx @gltf-transform/cli draco in.glb out.glb --quantize-position 14")

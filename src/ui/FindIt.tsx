@@ -4,6 +4,7 @@ import { FIND_IT, type FindItQuestion } from '../content/findit';
 import { structureById } from '../content/regions';
 import { brainPick, useBrain } from '../state/brainState';
 import { useCore } from '../state/store';
+import { tap } from './touch';
 
 interface Game {
   rounds: FindItQuestion[];
@@ -56,7 +57,7 @@ export function FindIt() {
         const misses = game.misses + 1;
         // after two misses, show where it is and turn the brain towards it
         if (misses >= 2) useBrain.getState().set({ highlight: [q.answer] });
-        set({ misses, note: { ok: false, text: misses >= 2 ? `That was the ${name.toLowerCase()}. The one you want is lit up: click it.` : `That is the ${name.toLowerCase()}. Try again.` } });
+        set({ misses, note: { ok: false, text: misses >= 2 ? `That was the ${name.toLowerCase()}. The one you want is lit up: ${tap('click')} it.` : `That is the ${name.toLowerCase()}. Try again.` } });
       }
       return true;
     };
@@ -77,7 +78,7 @@ export function FindIt() {
   return (
     <div className={`findit ${game.note ? (game.note.ok ? 'ok' : 'no') : ''}`} role="status">
       <div className="player-head"><span>Find it · {game.i + 1} of {game.rounds.length}</span><button onClick={stop} aria-label="Close">✕</button></div>
-      <h3>Click the part that {q.ask}</h3>
+      <h3>{tap('Click')} the part that {q.ask}</h3>
       {game.note && <p>{game.note.text}</p>}
       {game.note?.ok && (
         <div className="player-foot"><button className="btn primary" onClick={() => set({ i: game.i + 1, misses: 0, note: null })}>{game.i + 1 === game.rounds.length ? 'See score' : 'Next'}</button></div>

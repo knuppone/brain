@@ -1,4 +1,4 @@
-# Brain Explorer
+# Brain to Synapse
 
 **Live: https://knuppone.github.io/brain/**
 
@@ -61,6 +61,6 @@ Output is in "scene space": centimetres, +X = the subject's left, +Y = up, +Z = 
 
 ## A note on accuracy
 
-Brain Explorer is a teaching tool. Region shapes come from an average brain template, cells and
+Brain to Synapse is a teaching tool. Region shapes come from an average brain template, cells and
 molecules are procedural illustrations with sizes exaggerated where that helps, and the text
 flags where a story has been simplified. It is not a medical reference.

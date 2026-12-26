@@ -15,6 +15,4 @@ E=$RAW/MICA-MNI/ENIGMA/master/enigmatoolbox/datasets
 get $E/parcellations/aparc_fsa5.csv "$DIR/aparc_fsa5.csv"
 get $E/surfaces/sctx_lh.gii "$DIR/sctx_lh.gii"
 get $E/surfaces/sctx_rh.gii "$DIR/sctx_rh.gii"
-# AAL atlas (cerebellum) from the NiiVue demo images
-get $RAW/niivue/niivue/main/packages/niivue/demos/images/aal.nii.gz "$DIR/aal.nii.gz"
 echo "sources ready in $DIR"

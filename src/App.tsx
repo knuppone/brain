@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { SceneManager } from './scene/SceneManager';
 import { createLevels } from './scene/levels';
 import { LEVELS, levelIndex, useCore } from './state/store';
+import { linkQuery, parseLink } from './state/link';
 import { PANELS } from './ui/panels';
 import { useBrain } from './state/brainState';
 import { useTheme } from './state/theme';
@@ -9,7 +10,7 @@ import { DiveHint, HoverTip, Loading, ScaleRail, TopBar } from './ui/Chrome';
 import { Overlays } from './ui/Overlays';
 import { ViewWidget } from './ui/ViewWidget';
 import { FindIt } from './ui/FindIt';
-import { ScenarioPanel, ScenarioPlayer } from './ui/ScenarioPanel';
+import { ScenarioPanel, ScenarioPlayer, startScenario } from './ui/ScenarioPanel';
 
 declare global {
   interface Window { __brain?: Record<string, unknown> & { manager: SceneManager; core: typeof useCore } }
@@ -27,10 +28,23 @@ export function App() {
     const manager = new SceneManager(stageRef.current!, fadeRef.current!);
     managerRef.current = manager;
     createLevels().forEach((l) => manager.register(l));
-    const start = (new URLSearchParams(location.search).get('level') as typeof level) || 'brain';
-    void manager.start(LEVELS.some((l) => l.id === start) ? start : 'brain');
+    const link = parseLink(location.search);
+    let ready = false;
+    void manager.start(link.level).then(() => {
+      if (link.select) useCore.getState().select(link.level, link.select);
+      if (link.play) startScenario(link.play);
+      ready = true;
+    });
+    // keep the address in step with the view, so copying it always shares what is on screen
+    const sync = () => {
+      if (!ready) return;
+      const s = useCore.getState();
+      const query = linkQuery({ level: s.level, select: s.selection[s.level], play: s.level === 'brain' ? useBrain.getState().scenario?.id ?? null : null });
+      if (query !== location.search) history.replaceState(null, '', location.pathname + query);
+    };
+    const offCore = useCore.subscribe(sync), offBrain = useBrain.subscribe(sync);
     window.__brain = { manager, core: useCore, brain: useBrain, theme: useTheme };
-    return () => manager.dispose();
+    return () => { offCore(); offBrain(); manager.dispose(); };
   }, []);
 
   useEffect(() => {

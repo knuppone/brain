@@ -184,7 +184,7 @@ export class BrainLevel extends Level {
     const s = structureById.get(id);
     if (!s) return;
     const c = this.brain.centroidOf(id, 'rh');
-    const cortical = s.kind === 'area' || s.kind === 'fiber';
+    const cortical = s.kind === 'area' || s.kind === 'fiber' || s.id === 'cingulate';
     const medial = cortical && Math.abs(c.x) < 1.9;
     if (medial && b.showLeft && b.showRight && b.clipAxis === 'none') {
       // medial surfaces face the midline: hide the left hemisphere to look at the right one's inner face

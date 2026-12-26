@@ -4,6 +4,7 @@ import { search } from '../content/searchIndex';
 import { TOUR } from '../content/tour';
 import { QUIZ } from '../content/quiz';
 import { startFindIt } from './FindIt';
+import { tap } from './touch';
 
 const levelName = (id: string) => LEVELS.find((l) => l.id === id)?.name ?? id;
 
@@ -64,20 +65,20 @@ function About() {
   const close = () => useCore.getState().set({ aboutOpen: false });
   return (
     <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="modal wide" role="dialog" aria-label="About Brain Explorer">
+      <div className="modal wide" role="dialog" aria-label="About Brain to Synapse">
         <div className="modal-head">
-          <h2>About Brain Explorer</h2>
+          <h2>About Brain to Synapse</h2>
           <button className="btn" onClick={close}>Close</button>
         </div>
         <div className="modal-body pad">
           <p>
             One continuous zoom from the whole brain to a single ion channel: five levels, each a thousand or so times smaller
-            than the one before. Use the rail on the left, the guided tour, or simply keep scrolling in.
+            than the one before. Use the levels at the top, the guided tour, or simply keep scrolling in.
           </p>
           <h3>CONTROLS</h3>
           <p>
-            <b>Drag</b> rotate · <b>scroll / pinch</b> zoom · <b>right-drag / two-finger drag</b> pan · <b>click</b> select ·
-            <b> double-click</b> focus or drill down. Keep scrolling past the zoom limit to dive to the next level.
+            <b>Drag</b> rotate · <b>scroll / pinch</b> zoom · <b>right-drag / two-finger drag</b> pan · <b>{tap('click')}</b> select ·
+            <b> {tap('double-click')}</b> focus or drill down. Keep scrolling past the zoom limit to dive to the next level.
           </p>
           <p>
             <kbd>/</kbd> search · <kbd>1</kbd>–<kbd>5</kbd> jump to a level · <kbd>[</kbd> <kbd>]</kbd> previous / next level ·
@@ -85,10 +86,10 @@ function About() {
           </p>
           <h3>HOW ACCURATE IS IT?</h3>
           <p>
-            The brain is built from real imaging data, not sculpted by hand. The cortex is the FreeSurfer
-            “fsaverage” template coloured by the Desikan–Killiany atlas; deep structures and the cerebellum come from
-            standard MRI atlases. The
-            brainstem and hypothalamus are sculpted from published landmarks.
+            Lobes, areas and the main grooves come from real data: the FreeSurfer “fsaverage” brain, an average of 40
+            people, with the Desikan–Killiany atlas. Averaging blurs the small folds, so those were generated and match
+            no real person. Deep structures come from a standard MRI atlas. The cerebellum, brainstem and hypothalamus
+            are sculpted from textbook proportions.
           </p>
           <p>
             Cells, synapses and membranes are procedural models: shapes and proportions follow textbook anatomy, sizes
@@ -97,13 +98,15 @@ function About() {
           </p>
           <h3>DATA SOURCES</h3>
           <p>
-            FreeSurfer fsaverage5 surfaces (Fischl et al.; distributed with nilearn) · Desikan–Killiany labels and
-            subcortical surfaces from the ENIGMA Toolbox (BSD-3) · AAL atlas (Tzourio-Mazoyer et al. 2002) via the
-            NiiVue demo images.
-            See ATTRIBUTION.md in the repository for details.
+            FreeSurfer pial surface (Fischl et al.), modified · Desikan–Killiany labels and deep structures from the
+            ENIGMA Toolbox. Licences: <a href="./licenses/FreeSurfer.txt">FreeSurfer</a>,{' '}
+            <a href="./licenses/ENIGMA-Toolbox.txt">ENIGMA Toolbox</a>, <a href="./licenses/NiiVue.txt">NiiVue</a>.
+          </p>
+          <p>
+            <a href="./learn/">Read about every part, without the 3D</a> · <a href="./teachers/">For teachers</a>
           </p>
           <p style={{ color: 'var(--dim)' }}>
-            Brain Explorer is for learning. It is not a medical reference and must not be used for diagnosis.
+            Brain to Synapse is for learning. It is not a medical reference and must not be used for diagnosis.
           </p>
         </div>
       </div>
@@ -137,7 +140,7 @@ function Quiz() {
         </div>
         {level === 'brain' && (
           <button className="cta" style={{ margin: '14px 20px 0', width: 'auto' }} onClick={() => { close(); startFindIt(); }}>
-            <span><b>Find it on the brain</b><small>A hands-on round: we name a job, you click the region</small></span>
+            <span><b>Find it on the brain</b><small>{tap('A hands-on round: we name a job, you click the region')}</small></span>
             <span className="arrow">→</span>
           </button>
         )}
@@ -211,7 +214,7 @@ function Tour() {
       <div className="step">Guided tour · {step + 1} / {TOUR.length} · {levelName(s.level)}</div>
       <h3>{s.title}</h3>
       <p>{s.text}</p>
-      {s.try && <p className="try">Try it: {s.try}</p>}
+      {s.try && <p className="try">Try it: {tap(s.try)}</p>}
       <div className="nav">
         <div className="pips">{TOUR.map((_, i) => <i key={i} className={i <= step ? 'on' : ''} />)}</div>
         <button className="btn" onClick={() => set({ tourStep: null })}>End</button>

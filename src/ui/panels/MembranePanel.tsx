@@ -1,3 +1,4 @@
+import { tap } from '../touch';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useCore } from '../../state/store';
@@ -601,7 +602,7 @@ export function MembranePanel() {
           `${BLOCKERS.tea.name}: ${BLOCKERS.tea.text}`,
         ]} />
       </Section>
-      <Section title={view === 'axon' ? 'Along the axon — click to explore' : 'In the membrane — click to explore'}>
+      <Section title={view === 'axon' ? tap('Along the axon — click to explore') : tap('In the membrane — click to explore')}>
         <div className="list">
           {here.map((i) => <Row key={i.id} title={i.name} sub={i.tagline} color={i.color} onClick={() => pick(i.id)} />)}
         </div>
