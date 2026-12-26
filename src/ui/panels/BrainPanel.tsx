@@ -61,7 +61,7 @@ function BrainOverview() {
         <button role="tab" aria-selected={tab === 'action'} className={tab === 'action' ? 'on' : ''}
           onClick={() => useBrain.getState().set({ tab: 'action' })}>In action</button>
       </div>
-      {tab === 'explore' ? (
+      {tab === 'explore' || window.innerWidth > 860 ? (
         <>
           <p className="hint">Point at the brain to see what is there. Click to learn about it; double-click a lobe to go deeper.</p>
           <StructureTree />

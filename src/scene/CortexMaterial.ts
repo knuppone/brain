@@ -18,10 +18,11 @@ export class CortexPaint {
   readonly uniforms = {
     uTint: { value: this.tint as THREE.Texture },
     uState: { value: this.state as THREE.Texture },
-    uGyrus: { value: new THREE.Color('#d8a898') },
-    uSulcus: { value: new THREE.Color('#7a4f4c') },
+    uGyrus: { value: new THREE.Color('#cd9187') },
+    uSulcus: { value: new THREE.Color('#6a1b1c') },
     uMuted: { value: new THREE.Color('#8f8a8c') },
     uOutline: { value: new THREE.Color('#ffffff') },
+    uVessel: { value: new THREE.Color('#8e2226') },
     uSeam: { value: 0.0 },
     uPulse: { value: 0.0 },
     uRim: { value: 0.22 },
@@ -39,6 +40,15 @@ export class CortexPaint {
     this.tint.needsUpdate = this.state.needsUpdate = true;
   }
 }
+
+const NOISE_GLSL = /* glsl */ `
+  float cxHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float cxNoise(vec3 x) {
+    vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return 2.0 * mix(
+      mix(mix(cxHash(i), cxHash(i + vec3(1,0,0)), f.x), mix(cxHash(i + vec3(0,1,0)), cxHash(i + vec3(1,1,0)), f.x), f.y),
+      mix(mix(cxHash(i + vec3(0,0,1)), cxHash(i + vec3(1,0,1)), f.x), mix(cxHash(i + vec3(0,1,1)), cxHash(i + vec3(1,1,1)), f.x), f.y), f.z) - 1.0;
+  }`;
 
 const REGION_GLSL = /* glsl */ `
   // The three corner regions of this triangle and the barycentric position inside it.
@@ -60,11 +70,11 @@ const REGION_GLSL = /* glsl */ `
 export function createCortexMaterial(paint: CortexPaint, clipPlane: THREE.Plane): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.6,
+    roughness: 0.5,
     metalness: 0,
-    clearcoat: 0.16,
-    clearcoatRoughness: 0.5,
-    sheen: 0.25,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.3,
+    sheen: 0.3,
     sheenRoughness: 0.6,
     sheenColor: new THREE.Color('#ffd9cf'),
     clippingPlanes: [clipPlane],
@@ -74,35 +84,45 @@ export function createCortexMaterial(paint: CortexPaint, clipPlane: THREE.Plane)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aRegions; attribute vec3 aBary; attribute vec2 aShade;
-        varying vec3 vRegions; varying vec3 vBary; varying vec2 vShade;`)
+        varying vec3 vRegions; varying vec3 vBary; varying vec2 vShade; varying vec3 vObj;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vRegions = aRegions; vBary = aBary; vShade = aShade;`);
+        vObj = position; vRegions = aRegions; vBary = aBary; vShade = aShade;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D uTint; uniform sampler2D uState;
         uniform vec3 uGyrus; uniform vec3 uSulcus; uniform vec3 uMuted; uniform vec3 uOutline;
         uniform float uSeam; uniform float uPulse; uniform float uRim; uniform vec3 uRimColor;
-        varying vec3 vRegions; varying vec3 vBary; varying vec2 vShade;`)
+        uniform vec3 uVessel;
+        varying vec3 vRegions; varying vec3 vBary; varying vec2 vShade; varying vec3 vObj;
+        ${NOISE_GLSL}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         ${REGION_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           // fold shading baked in the pipeline: x = depth below the brain's envelope, y = curvature
-          // depth darkens the grooves; curvature adds the crisp edge where a gyrus rolls over
-          float deep = smoothstep(0.0, 0.5, vShade.x);
-          float crest = clamp((vShade.y - 0.5) * 2.6, -1.0, 1.0);
-          float fold = clamp(1.0 - deep * 0.72 + crest * 0.45, 0.0, 1.0);
-          fold = fold * fold * (3.0 - 2.0 * fold);
-          vec3 tissue = mix(uSulcus, uGyrus, fold) * (0.97 + 0.06 * crest);
-          float inFold = mix(0.5, 1.0, fold);
+          // x = groove depth, y = height on the crown, both baked by the pipeline
+          float fold = smoothstep(0.18, 0.88, vShade.y);
+          // tissue is never one flat colour: broad blotches, then fine vessels that dive into the grooves
+          float blotch = cxNoise(vObj * 1.1);
+          vec3 tissue = mix(uSulcus, uGyrus, fold);
+          tissue *= 1.0 + 0.16 * blotch;
+          tissue = mix(tissue, uGyrus * vec3(1.12, 1.2, 1.18), 0.3 * smoothstep(0.75, 1.0, vShade.y));
+          vec3 vp = vObj * 1.5 + 0.35 * vec3(cxNoise(vObj * 3.1), cxNoise(vObj * 3.1 + 7.0), blotch);
+          float n1 = abs(cxNoise(vp)), n2 = abs(cxNoise(vp * 2.3 + 11.0));
+          float vessel = (1.0 - smoothstep(0.012, 0.05, n1)) * 0.75 + (1.0 - smoothstep(0.01, 0.055, n2)) * 0.4 * smoothstep(0.22, 0.0, n1);
+          vessel *= smoothstep(-0.25, 0.3, cxNoise(vObj * 0.8 + 3.0));
+          tissue = mix(tissue, uVessel, clamp(vessel, 0.0, 1.0) * 0.5);
           // blend the two nearest regions across one pixel so borders are anti-aliased
           float w = clamp(0.5 + 0.5 * cxPx, 0.5, 1.0);
           vec4 t1 = texelFetch(uTint, ivec2(int(cxR1 + 0.5), 0), 0);
           vec4 t2 = texelFetch(uTint, ivec2(int(cxR2 + 0.5), 0), 0);
-          vec3 c1 = mix(tissue, t1.rgb * inFold, t1.a);
-          vec3 c2 = mix(tissue, t2.rgb * inFold, t2.a);
-          c1 = mix(c1, uMuted * mix(0.55, 1.0, fold), cxS1.r);
-          c2 = mix(c2, uMuted * mix(0.55, 1.0, fold), cxS2.r);
+          // in the grooves the paint gives way to a deep warm shade of itself, never to grey
+          vec3 p1 = pow(t1.rgb, vec3(1.12)), p2 = pow(t2.rgb, vec3(1.12));
+          vec3 warm = vec3(0.42, 0.2, 0.2);
+          vec3 c1 = mix(tissue, mix(p1 * warm * 0.5, p1, fold) * (1.0 + 0.1 * blotch) * (1.0 - 0.3 * vessel), t1.a);
+          vec3 c2 = mix(tissue, mix(p2 * warm * 0.5, p2, fold) * (1.0 + 0.1 * blotch) * (1.0 - 0.3 * vessel), t2.a);
+          c1 = mix(c1, uMuted * mix(0.25, 1.0, fold), cxS1.r);
+          c2 = mix(c2, uMuted * mix(0.25, 1.0, fold), cxS2.r);
           vec3 col = mix(c2, c1, w);
           float differs = step(0.5, abs(cxR1 - cxR2));
           float line = differs * (1.0 - smoothstep(0.0, 1.3, cxPx));
@@ -114,10 +134,32 @@ export function createCortexMaterial(paint: CortexPaint, clipPlane: THREE.Plane)
           diffuseColor.rgb = col;
           diffuseColor.a *= mix(cxS2.b, cxS1.b, w);
         }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          // faint surface texture so highlights break up like moist tissue instead of plastic
+          vec3 q = vObj * 9.0; float e = 0.12; float n0 = cxNoise(q);
+          vec3 grad = vec3(cxNoise(q + vec3(e,0.,0.)), cxNoise(q + vec3(0.,e,0.)), cxNoise(q + vec3(0.,0.,e))) - n0;
+          normal = normalize(normal - mat3(viewMatrix) * grad * 0.45);
+        }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor + 0.25, roughnessFactor, clamp(1.0 - vShade.x * 1.9, 0.0, 1.0));`)
+        float cxCrease = 1.0 - smoothstep(0.0, 0.42, vShade.y);
+        roughnessFactor = mix(roughnessFactor, 0.95, cxCrease);`)
+      .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
+        // no light reaches the bottom of a tight groove
+        float cxOcc = mix(0.16, 1.0, smoothstep(0.1, 0.8, vShade.y));
+        reflectedLight.directDiffuse *= cxOcc;
+        reflectedLight.directSpecular *= cxOcc * cxOcc;
+        #ifdef USE_CLEARCOAT
+          clearcoatSpecularDirect *= cxOcc * cxOcc;
+        #endif`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.indirectDiffuse *= cxOcc;
+        reflectedLight.indirectSpecular *= cxOcc * cxOcc;
+        #ifdef USE_CLEARCOAT
+          clearcoatSpecularIndirect *= cxOcc * cxOcc;
+        #endif`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += uRimColor * uRim * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
+        totalEmissiveRadiance += smoothstep(0.3, 0.8, vShade.y) * uRimColor * uRim * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
         totalEmissiveRadiance += diffuseColor.rgb * cxS1.a * uPulse;`);
   };
   return m;
@@ -167,10 +209,15 @@ export function addFolia(material: THREE.MeshStandardMaterial) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vFoliaPos;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float foliaPhase = vFoliaPos.y * 30.0 + sin(vFoliaPos.x * 2.2) * 1.3 + vFoliaPos.z * 6.0;
-        float folia = sin(foliaPhase);
-        diffuseColor.rgb *= 0.8 + 0.2 * smoothstep(-0.9, 0.4, folia);`)
+        // leaflets fan out from the stalk that joins the cerebellum to the brainstem
+        vec2 fo = vec2(vFoliaPos.y + 2.5, -(vFoliaPos.z + 3.4));
+        float foAng = atan(fo.x, fo.y) + 0.035 * sin(vFoliaPos.x * 1.7) + 0.05 * abs(vFoliaPos.x) * 0.35;
+        float leaf = abs(sin(foAng * 34.0));
+        float lobule = abs(sin(foAng * 5.0 + 0.6));
+        float folia = smoothstep(0.0, 0.55, leaf) * smoothstep(0.0, 0.16, lobule);
+        diffuseColor.rgb *= mix(vec3(0.2, 0.13, 0.13), vec3(1.0), folia);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        normal = normalize(normal + (viewMatrix * vec4(0.0, 1.0, 0.3, 0.0)).xyz * cos(foliaPhase) * 0.3);`);
+        vec3 foT = normalize(vec3(0.0, fo.y, fo.x));
+        normal = normalize(normal + mat3(viewMatrix) * foT * cos(foAng * 34.0) * sign(sin(foAng * 34.0)) * -0.45);`);
   };
 }

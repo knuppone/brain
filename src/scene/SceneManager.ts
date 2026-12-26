@@ -5,6 +5,7 @@ import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { LEVELS, levelIndex, navigation, useCore, type LevelId } from '../state/store';
 import type { Level, LevelContext } from './Level';
 import { onTheme } from './theme3d';
+import { useBrain } from '../state/brainState';
 
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
@@ -46,6 +47,8 @@ export class SceneManager {
   private fadeEl: HTMLElement;
   private disposed = false;
   private scaleTick = 0;
+  private frameAvg = 1 / 60;
+  private frameCount = 0;
 
   constructor(private container: HTMLElement, fadeEl: HTMLElement) {
     this.fadeEl = fadeEl;
@@ -80,6 +83,7 @@ export class SceneManager {
     const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x1a1420, 0.3);
     const key = new THREE.DirectionalLight(0xfff1e0, 2.5);
     key.position.set(4, 7, 9);
+    key.name = 'stage-key';
     const rim = new THREE.DirectionalLight(0x7fa8ff, 1.1);
     rim.position.set(-7, 3, -8);
     // lights follow the camera so the subject is always well lit while orbiting
@@ -102,6 +106,7 @@ export class SceneManager {
     this.bindEvents();
     this.resize();
     navigation.goTo = (level) => void this.goTo(level);
+    useBrain.subscribe((s, p) => { if (!s.scenario !== !p.scenario) this.resize(); });
     useCore.subscribe((s, p) => { if (s.panelOpen !== p.panelOpen) this.resize(); });
     this.renderer.setAnimationLoop(() => this.frame());
   }
@@ -318,8 +323,8 @@ export class SceneManager {
     const phone = w <= 860;
     const open = useCore.getState().panelOpen;
     const inset = phone
-      ? { left: 0, right: 0, top: 96, bottom: (open ? h * 0.42 : 0) + 56 }
-      : { left: 190, right: open ? 392 : 0, top: 40, bottom: 70 };
+      ? { left: 0, right: 0, top: 92, bottom: (open ? h * 0.36 : useBrain.getState().scenario ? 190 : 0) + 56 }
+      : { left: this.active?.id === 'brain' ? 236 : 0, right: open ? 392 : 0, top: 48, bottom: 70 };
     const freeW = w - inset.left - inset.right;
     const freeH = h - inset.top - inset.bottom;
     const dx = (inset.left - inset.right) / 2;
@@ -337,8 +342,23 @@ export class SceneManager {
     this.camera.updateProjectionMatrix();
   };
 
+  /** keep motion smooth: lower the render resolution when frames run long, never the content */
+  private adapt(raw: number) {
+    if (raw > 0.25 || this.busy) return; // tab was hidden, or a level is loading
+    this.frameAvg += (raw - this.frameAvg) * 0.05;
+    if (++this.frameCount < 45) return;
+    const cur = this.renderer.getPixelRatio();
+    if (this.frameAvg > 1 / 38 && cur > 1) {
+      this.renderer.setPixelRatio(Math.max(1, cur * 0.8));
+      this.resize();
+      this.frameCount = 0;
+    }
+  }
+
   private frame() {
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const raw = this.clock.getDelta();
+    this.adapt(raw);
+    const dt = Math.min(raw, 0.05);
     this.time += dt;
     this.controls.update();
     const level = this.active;

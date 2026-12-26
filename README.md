@@ -1,5 +1,7 @@
 # Brain Explorer
 
+**Live: https://knuppone.github.io/brain/**
+
 An interactive 3D journey through the human brain — from the whole organ down to a single ion channel.
 Five levels, each roughly a thousand times smaller than the last, joined by one continuous zoom.
 
@@ -10,6 +12,9 @@ Five levels, each roughly a thousand times smaller than the last, joined by one 
 | **Cells** | ~1 mm | Neurons and glia in a cortical column, with a live excitatory/inhibitory microcircuit |
 | **Synapse** | ~1 µm | Vesicle release, receptors, reuptake — and how drugs change them |
 | **Membrane** | ~10 nm | Ion channels and the action potential, driven by the Hodgkin–Huxley equations |
+
+On the Brain level: eight everyday scenarios that light up the regions involved, a find-it game,
+name callouts, one-click views and a pull-apart line-up.
 
 Also included: a guided tour, search across every structure and concept (`/`), a short quiz per level,
 and light and dark themes (the top-bar button cycles dark, light and follow-system).

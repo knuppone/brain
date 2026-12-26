@@ -414,7 +414,7 @@ function frameFor(view: MembraneView): CameraHome {
     const dock = document.querySelector('.dock-inner')?.getBoundingClientRect();
     bottom = dock && dock.height > 20 ? dock.top - 8 : H * 0.54 - 120;
   } else {
-    left = 200;
+    left = 40;
     right = core.panelOpen ? W - 400 : W - 20;
     const dock = document.querySelector('.dock-inner')?.getBoundingClientRect();
     bottom = dock && dock.height > 150 ? dock.top - 10 : H - (W >= 1750 ? 325 : 362);

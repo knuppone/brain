@@ -34,7 +34,7 @@ export const TOUR: TourStep[] = [
   {
     level: 'brain', title: 'Hidden in the middle',
     text: 'Beneath the cortex lie older structures. The hippocampus, curled deep in the temporal lobe, turns today\'s experiences into lasting memories.',
-    try: 'Lower the Cortex slider or use Slice to look inside for yourself.',
+    try: 'Slide See inside, or press Inside to open the brain down the middle.',
     apply: () => { useBrain.getState().set(brainDefaults); sel('brain', 'hippocampus'); },
   },
   {

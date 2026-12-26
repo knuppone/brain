@@ -9,6 +9,7 @@ import { DiveHint, HoverTip, Loading, ScaleRail, TopBar } from './ui/Chrome';
 import { Overlays } from './ui/Overlays';
 import { ViewWidget } from './ui/ViewWidget';
 import { FindIt } from './ui/FindIt';
+import { ScenarioPanel, ScenarioPlayer } from './ui/ScenarioPanel';
 
 declare global {
   interface Window { __brain?: Record<string, unknown> & { manager: SceneManager; core: typeof useCore } }
@@ -71,6 +72,8 @@ export function App() {
       <div className="dock"><div className="dock-inner"><Dock /></div></div>
       {level === 'brain' && <ViewWidget />}
       {level === 'brain' && <FindIt />}
+      {level === 'brain' && <ScenarioPlayer />}
+      {level === 'brain' && <aside className="left-col" aria-label="Your brain, in action"><ScenarioPanel /></aside>}
       <DiveHint />
       <HoverTip />
       <Overlays />

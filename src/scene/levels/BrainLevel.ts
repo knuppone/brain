@@ -5,6 +5,7 @@ import { useCore } from '../../state/store';
 import { brainCamera, brainPick, useBrain, type ViewPreset } from '../../state/brainState';
 import { BrainCallouts } from '../BrainCallouts';
 import { onTheme } from '../theme3d';
+import { Studio } from '../studio';
 import { structureById } from '../../content/regions';
 
 export class BrainLevel extends Level {
@@ -24,6 +25,7 @@ export class BrainLevel extends Level {
   private clickSelected = false;
   private autoHid: 'left' | null = null;
   private callouts!: BrainCallouts;
+  private studio!: Studio;
   private shadow!: THREE.Mesh;
   /** the brain turns slowly until the user first touches it */
   private idleSpin = true;
@@ -33,6 +35,7 @@ export class BrainLevel extends Level {
   protected async load() {
     this.brain = await BrainModel.load((p) => this.ctx.progress(p));
     this.callouts = new BrainCallouts(this.brain, this.ctx);
+    this.studio = new Studio(this.ctx.scene, this.ctx.camera, this.ctx.renderer);
     // a soft pool under the brain grounds it on the stage
     const c = document.createElement('canvas');
     c.width = c.height = 256;
@@ -48,7 +51,7 @@ export class BrainLevel extends Level {
       new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, toneMapped: false }),
     );
     this.shadow.rotation.x = -Math.PI / 2;
-    this.shadow.position.set(0, -8.6, -1.6);
+    this.shadow.position.set(0, -10.6, -2.6);
     this.shadow.renderOrder = -1;
     this.shadow.raycast = () => {};
     this.root.add(this.shadow);
@@ -58,6 +61,7 @@ export class BrainLevel extends Level {
     this.root.add(this.brain.group);
     this.sync();
     this.callouts.enter();
+    this.studio.enter();
     brainCamera.active = true;
     const stopSpin = () => { this.idleSpin = false; };
     const el = this.ctx.renderer.domElement;
@@ -72,6 +76,8 @@ export class BrainLevel extends Level {
       }),
       useBrain.subscribe((n, p) => {
         if (n.viewPreset && n.viewPreset !== p.viewPreset) this.applyPreset(n.viewPreset.name);
+        if (n.explode > 0.3 !== p.explode > 0.3) this.frameLineup(n.explode > 0.3);
+        if (n.highlight !== p.highlight && n.highlight.length) this.lookAt(n.highlight);
         this.sync();
       }),
       useCore.subscribe((s, p) => {
@@ -95,8 +101,33 @@ export class BrainLevel extends Level {
     this.hovered = null;
     this.brain.setView({ hovered: null });
     this.callouts.exit();
+    this.studio.exit();
     brainCamera.active = false;
     this.ctx.controls.autoRotate = false;
+  }
+
+  /** step back to take in the whole line-up, and return when it is put together again */
+  private frameLineup(open: boolean) {
+    this.idleSpin = false;
+    const t = this.home.target.clone();
+    const p = open ? t.clone().add(new THREE.Vector3(-0.1, 0.16, 0.98).normalize().multiplyScalar(74)) : this.home.position;
+    void this.ctx.flyTo(p, t, 1.1);
+  }
+
+  /** turn the brain so the lit structures face the viewer */
+  private lookAt(ids: string[]) {
+    this.idleSpin = false;
+    const dir = new THREE.Vector3();
+    for (const id of ids) {
+      const a = this.brain.anchorOf(id, 'lh');
+      if (a) dir.add(a.position.clone().sub(this.brain.center).normalize());
+    }
+    if (dir.lengthSq() < 1e-4) dir.set(1, 0.2, 0.6);
+    dir.normalize();
+    dir.x = Math.max(dir.x, 0.75);
+    dir.y = THREE.MathUtils.clamp(dir.y, -0.1, 0.45);
+    const t = this.home.target.clone();
+    void this.ctx.flyTo(t.clone().addScaledVector(dir.normalize(), 46), t, 1.2);
   }
 
   /** one-click camera views from the view widget */
@@ -125,7 +156,7 @@ export class BrainLevel extends Level {
     let selected = useCore.getState().selection.brain;
     // clicks pick areas when the area map is on or an area is selected, lobes otherwise
     const s = selected ? structureById.get(selected) : undefined;
-    const granularity = s?.kind === 'area' || (b.look === 'areas' && s?.kind !== 'lobe') ? 'areas' : s?.kind === 'lobe' || !this.drilled ? 'lobes' : 'areas';
+    const granularity = b.quizzing ? b.quizzing : s?.kind === 'area' || (b.look === 'areas' && s?.kind !== 'lobe') ? 'areas' : s?.kind === 'lobe' || !this.drilled ? 'lobes' : 'areas';
     if (!s) this.drilled = false;
     if (granularity !== b.granularity) {
       useBrain.getState().set({ granularity });
@@ -197,7 +228,7 @@ export class BrainLevel extends Level {
       this.hovered = id;
       this.brain.setView({ hovered: id });
       const s = id ? structureById.get(id) : null;
-      useCore.getState().set({ hover: s ? { text: s.name, sub: s.tagline } : null });
+      useCore.getState().set({ hover: s && !useBrain.getState().quizzing ? { text: s.name, sub: s.tagline } : null });
     }
     return !!id;
   }

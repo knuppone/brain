@@ -26,6 +26,10 @@ interface BrainState {
   clipPos: number;
   /** a one-click camera view; `n` changes on every request so repeats still fire */
   viewPreset: { name: ViewPreset; n: number } | null;
+  /** everyday scenario being played */
+  scenario: { id: string; step: number; playing: boolean } | null;
+  /** find-it round in progress: names are hidden and clicks pick lobes or areas */
+  quizzing: Granularity | null;
   /** Brain panel tab */
   tab: 'explore' | 'action';
   set: (p: Partial<BrainState>) => void;
@@ -48,6 +52,8 @@ export const useBrain = create<BrainState>((set, get) => ({
   clipAxis: 'none',
   clipPos: 0,
   viewPreset: null,
+  scenario: null,
+  quizzing: null,
   tab: 'explore',
   set: (p) => set(p),
   view: (name) => set({ viewPreset: { name, n: (get().viewPreset?.n ?? 0) + 1 } }),

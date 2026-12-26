@@ -5,7 +5,7 @@ available neuroimaging data. Nothing was sculpted by hand except where noted.
 
 | Model | Source | Licence / terms |
 |-------|--------|-----------------|
-| Cortex (`cortex.glb`) | FreeSurfer **pial surface** on the fsaverage mesh (`lh.pial`, 163,842 vertices) from the [NiiVue](https://github.com/niivue/niivue) demo images, decimated to 75,000 vertices. **The right hemisphere is the left one mirrored.** | FreeSurfer Software License; NiiVue is BSD-2 |
+| Cortex (`cortex.glb`) | FreeSurfer **pial surface** on the fsaverage mesh (`lh.pial`) from the [NiiVue](https://github.com/niivue/niivue) demo images, **re-sculpted**: the outer envelope and main sulci are measured, the small folds are generated | FreeSurfer Software License; NiiVue is BSD-2 |
 | Cortical regions | **Desikan–Killiany** atlas (Desikan et al., 2006) labels on fsaverage5, from the [ENIGMA Toolbox](https://github.com/MICA-MNI/ENIGMA), spread to the full mesh along the surface and smoothed | BSD-3 |
 | Deep structures (`subcortical.glb`) | Subcortical surfaces from the ENIGMA Toolbox (thalamus, caudate, putamen, pallidum, accumbens, amygdala, hippocampus, lateral ventricles) | BSD-3 |
 | Cerebellum (`cerebellum.glb`) | **AAL** atlas (Tzourio-Mazoyer et al., 2002), from the [NiiVue](https://github.com/niivue/niivue) demo images | AAL is free for research/education use; NiiVue is BSD-2 |
@@ -13,8 +13,12 @@ available neuroimaging data. Nothing was sculpted by hand except where noted.
 
 Notes on fidelity:
 
-- The two hemispheres are mirror images, so real left–right differences (for example in the
-  language areas) are not shown.
+- fsaverage averages 40 brains, which blurs its sulci. The pipeline folds the envelope again: main
+  grooves stay where the data has them, and a pattern model fills in the small folds between.
+  Those small folds are illustrative and match no real person.
+- Both hemispheres start from the left one. Their small folds differ, but real left-right
+  differences in shape are not shown.
+- Vessels, blotches and the cerebellum's leaflets are drawn by the shader, not measured.
 - Region borders come from labels at ~4 mm spacing, filled in and smoothed, so they are
   accurate to a few millimetres, not to the fold.
 

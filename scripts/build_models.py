@@ -104,28 +104,6 @@ def export(meshes, filename):
 
 
 # ----------------------------------------------------------------- cortex
-def fold_depth(v_mm):
-    """How far each vertex sits below the hemisphere's outer envelope, in mm.
-
-    The envelope is the morphological closing of the voxelised surface: it bridges the
-    sulci, so gyral crowns come out near 0 and sulcal fundi 10-20 mm deep.
-    """
-    vox = 1.5
-    lo = v_mm.min(axis=0) - 24
-    ijk = np.round((v_mm - lo) / vox).astype(int)
-    shape = ijk.max(axis=0) + 17
-    shell = np.zeros(shape, bool)
-    shell[ijk[:, 0], ijk[:, 1], ijk[:, 2]] = True
-    shell = ndi.binary_dilation(shell, iterations=1)
-    solid = ndi.binary_fill_holes(shell)
-    hull = ndi.binary_closing(solid, iterations=8)
-    hull = ndi.binary_fill_holes(hull)
-    inside = ndi.distance_transform_edt(hull) * vox
-    c = ((v_mm - lo) / vox).T
-    d = ndi.map_coordinates(inside.astype(np.float32), c, order=1, mode="nearest")
-    return np.clip(d - vox, 0, None)
-
-
 def smooth_scalar(values, faces, n, iters):
     """Laplacian smoothing of a per-vertex scalar over the mesh."""
     import scipy.sparse as sp
@@ -165,60 +143,128 @@ def propagate_labels(labels, faces, n):
     return out
 
 
-def build_cortex():
-    """One mesh per hemisphere from the full-resolution FreeSurfer pial surface.
+def ball_closing(mask, r):
+    grown = ndi.distance_transform_edt(~mask) <= r
+    return ndi.distance_transform_edt(grown) > r
 
-    Geometry: lh.pial on the fsaverage mesh (163,842 vertices), decimated. Region labels are
-    Desikan-Killiany on fsaverage5, whose vertices are the first 10,242 of the full mesh; the
-    rest are filled in along the surface. The right hemisphere is the left one mirrored.
+
+def cortex_envelope(v_mm, faces):
+    """Smooth outer envelope of a hemisphere: bridges the sulci, keeps the lobes apart."""
+    vox = 1.0
+    lo = v_mm.min(axis=0) - 20
+    shape = np.round((v_mm - lo) / vox).astype(int).max(axis=0) + 21
+    shell = np.zeros(shape, bool)
+    for pts in (v_mm, v_mm[faces].mean(axis=1)):
+        q = np.round((pts - lo) / vox).astype(int)
+        shell[q[:, 0], q[:, 1], q[:, 2]] = True
+    solid = ndi.binary_fill_holes(ndi.binary_dilation(shell, iterations=1))
+    hull = ndi.binary_fill_holes(ball_closing(solid, 6))
+    sd = ndi.distance_transform_edt(hull) - ndi.distance_transform_edt(~hull)
+    sd = ndi.gaussian_filter(sd.astype(np.float32), 1.8)
+    hv, hf, _, _ = measure.marching_cubes(sd, 0.2)
+    hv = taubin(hv * vox + lo, hf, 14)
+    m = trimesh.Trimesh(hv, hf, process=True)
+    if m.volume < 0:
+        m.invert()
+    return max(m.split(only_watertight=False), key=lambda p: len(p.faces))
+
+
+def grow_folds(m, groove, seed, wavelength=12.5, steps=90):
+    """Swift-Hohenberg pattern on the mesh: evenly spaced, labyrinthine folds.
+
+    The measured sulci (`groove`, 0-1) bias the pattern, so the major grooves stay where
+    anatomy puts them; the pattern only decides the small folds in between.
+    """
+    import scipy.sparse as sp
+    import scipy.sparse.linalg as sla
+    n = len(m.vertices)
+    e = m.edges_unique
+    i, j = np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]]
+    A = sp.coo_matrix((np.ones(len(i)), (i, j)), shape=(n, n)).tocsr()
+    P = sp.diags(1 / np.asarray(A.sum(axis=1)).ravel()) @ A
+    I = sp.identity(n)
+    h2 = (m.edges_unique_length ** 2).mean()
+    Q = I + (P - I) * (4 / h2) * (wavelength / (2 * np.pi)) ** 2
+    dt, eps = 0.4, 0.55
+    lu = sla.splu((I / dt + Q @ Q).tocsc(), permc_spec="MMD_AT_PLUS_A", options=dict(SymmetricMode=True))
+    u = 0.27 - 0.96 * groove + np.random.default_rng(seed).normal(0, 0.15, n)
+    for _ in range(steps):
+        u = lu.solve(u / dt + eps * u + 0.35 * u * u - u ** 3 + 0.05 - 0.55 * groove)
+    return u
+
+
+def build_cortex():
+    """One mesh per hemisphere, re-sculpted from the FreeSurfer pial surface.
+
+    fsaverage is an average of 40 brains, so its sulci are wide and shallow. Here its outer
+    envelope is folded again: measured sulci keep their place, a pattern model adds the small
+    folds, and the profile between two grooves is a rounded crown with a tight crease.
+    The secondary folds are therefore illustrative; lobes, areas and main sulci are not.
 
     Per-vertex data is packed into the colour attribute for the cortex shader:
-      R = region id (0-35) / 255, G = fold depth (0-1 for 0-16 mm), B = curvature (0.5 = flat).
+      R = region id (0-35) / 255, G = groove depth (0-1), B = crown height (0-1).
     """
+    BURIED = 250  # vertices left on the envelope (about 1.6 cm2)
     print("cortex")
     from scipy.spatial import cKDTree
     v_full, f_full = nib.freesurfer.read_geometry(str(SRC / "lh.pial"))
     v_full, f_full = v_full.astype(np.float64), f_full.astype(np.int64)
     lab5 = np.loadtxt(SRC / "aparc_fsa5.csv", delimiter=",").astype(int)[:10242]
     lab_full = propagate_labels(lab5, f_full, len(v_full))
-    # the coarse labels leave blocky borders: a few rounds of neighbourhood majority vote round them off
+    env = cortex_envelope(v_full, f_full)
+    V, F = np.asarray(env.vertices), np.asarray(env.faces)
+    N, n = np.asarray(env.vertex_normals), len(V)
+    dist, near = cKDTree(v_full).query(V)
+    lab = lab_full[near]
+    # round off region borders with a neighbourhood majority vote
     import scipy.sparse as sp
-    ii = np.concatenate([f_full[:, 0], f_full[:, 1], f_full[:, 2], f_full[:, 1], f_full[:, 2], f_full[:, 0]])
-    jj = np.concatenate([f_full[:, 1], f_full[:, 2], f_full[:, 0], f_full[:, 0], f_full[:, 1], f_full[:, 2]])
-    A = sp.coo_matrix((np.ones(len(ii)), (ii, jj)), shape=(len(v_full), len(v_full))).tocsr()
-    A.data[:] = 1
-    A = A + sp.identity(len(v_full)) * 1.5
-    for _ in range(14):
-        votes = A @ np.eye(len(APARC))[lab_full]
-        lab_full = votes.argmax(axis=1)
-    v_mm, faces = decimate(v_full, f_full, 150000)
-    m = trimesh.Trimesh(v_mm, faces, process=True)
-    if m.volume < 0:
-        m.invert()
-    v_mm, faces = np.asarray(m.vertices), np.asarray(m.faces)
-    n = len(v_mm)
-    lab = lab_full[cKDTree(v_full).query(v_mm)[1]]
-    depth = smooth_scalar(fold_depth(v_mm), faces, n, 2)
-    lap = np.stack([smooth_scalar(v_mm[:, k], faces, n, 1) for k in range(3)], axis=1) - v_mm
-    curv = smooth_scalar(-(lap * np.asarray(m.vertex_normals)).sum(axis=1) * 2.0, faces, n, 1)
-    print(f"   {n} vertices, {len(faces)} faces, depth max {depth.max():.1f} mm, curv p1/p99 {np.percentile(curv, 1):.2f}/{np.percentile(curv, 99):.2f}")
-    col = np.zeros((n, 4), np.uint8)
-    col[:, 0] = lab
-    col[:, 1] = np.clip(depth / 16.0, 0, 1) * 255
-    col[:, 2] = np.clip(0.5 + curv * 1.6, 0, 1) * 255
-    col[:, 3] = 255
+    e = env.edges_unique
+    i, j = np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]]
+    A = sp.coo_matrix((np.ones(len(i)), (i, j)), shape=(n, n)).tocsr() + sp.identity(n) * 1.5
+    for _ in range(22):
+        lab = (A @ np.eye(len(APARC))[lab]).argmax(axis=1)
+    area = np.bincount(lab, minlength=len(APARC))
+    groove = np.clip((smooth_scalar(dist, F, n, 3) - 1.2) / 3.0, 0, 1)
+    medial = np.clip(smooth_scalar(np.isin(lab, [0, 4]).astype(float), F, n, 14) * 1.4, 0, 1)
     out, centroids = [], {}
-    for hemi in ["lh", "rh"]:
-        vv, ff = v_mm.copy(), faces
-        if hemi == "rh":
-            vv[:, 0] *= -1
-            ff = faces[:, ::-1]
-        verts = to_scene(vv)
-        out.append(mesh(verts, ff, f"ctx-{hemi}", smooth_normals(verts, ff), col))
+    for hemi, seed in [("lh", 3), ("rh", 11)]:
+        u = grow_folds(env, groove, seed)
+        crown = np.clip((u + 0.95) / 1.95, 0, 1) ** 0.42
+        depth = (1 - crown) * (3.8 + 4.4 * groove) * (1 - medial)
+        D = V + N * (1.1 - depth)[:, None]
+        dv, df = decimate(D, F, 150000)
+        k = cKDTree(D).query(dv)[1]
+        col = np.zeros((len(dv), 4), np.uint8)
+        col[:, 0] = lab[k]
+        col[:, 1] = np.clip(depth[k] / 7.0, 0, 1) * 255
+        col[:, 2] = np.where(medial[k] > 0.5, 0.75, crown[k]) * 255
+        col[:, 3] = 255
+        flip_x = hemi == "rh"
+        if flip_x:
+            dv = dv * [-1, 1, 1]
+            df = df[:, ::-1]
+        verts = to_scene(dv)
+        m = trimesh.Trimesh(verts, df, process=False)
+        if m.volume < 0:
+            df = df[:, ::-1]
+        out.append(mesh(verts, df, f"ctx-{hemi}", smooth_normals(verts, df), col))
+        # areas folded out of sight (insula, Heschl's gyrus): their real pial patch, underneath
+        for li in range(1, len(APARC)):
+            if li == 4 or area[li] >= BURIED:
+                continue
+            ff = f_full[(lab_full[f_full] == li).sum(axis=1) >= 2]
+            used, inv = np.unique(ff, return_inverse=True)
+            pv, pf = decimate(v_full[used], inv.reshape(-1, 3), 4000)
+            if flip_x:
+                pv, pf = pv * [-1, 1, 1], pf[:, ::-1]
+            pv = to_scene(pv)
+            out.append(mesh(pv, pf, f"bur-{hemi}-{APARC[li]}", smooth_normals(pv, pf)))
         for li, name in enumerate(APARC):
-            sel = lab == li
+            sel = col[:, 0] == li
             if sel.any():
                 centroids[f"ctx-{hemi}-{name}"] = verts[sel].mean(axis=0).round(3).tolist()
+    print("   buried:", [APARC[k] for k in range(1, 36) if k != 4 and area[k] < BURIED], "smallest:",
+          sorted((int(area[k]), APARC[k]) for k in range(36))[:6])
     export(out, "cortex.glb")
     return centroids
 
@@ -289,14 +335,15 @@ def build_brainstem():
     """Sculpted from published MNI landmarks: no openly licensed brainstem surface
     was available, so the stem is an implicit model (midbrain, pons, medulla)."""
     print("brainstem")
-    aff = np.array([[1, 0, 0, -30], [0, 1, 0, -60], [0, 0, 1, -75], [0, 0, 0, 1]], dtype=float)
-    shape = (61, 61, 76)
+    aff = np.array([[1, 0, 0, -30], [0, 1, 0, -60], [0, 0, 1, -105], [0, 0, 0, 1]], dtype=float)
+    shape = (61, 66, 106)
     ii, jj, kk = np.meshgrid(*[np.arange(s) for s in shape], indexing="ij")
-    X, Y, Z = ii - 30.0, jj - 60.0, kk - 75.0
+    X, Y, Z = ii - 30.0, jj - 60.0, kk - 105.0
     # axis of the stem: from midbrain top to medulla bottom (slopes backward going down)
     top, bot = np.array([0, -20.0, -4.0]), np.array([0, -43.0, -66.0])
     ax = (bot - top) / np.linalg.norm(bot - top)
     L = np.linalg.norm(bot - top)
+    END = 1.42  # the medulla runs on into a stub of spinal cord
     P = np.stack([X, Y, Z], -1) - top
     t = (P @ ax)
     radial = P - t[..., None] * ax
@@ -306,22 +353,22 @@ def build_brainstem():
     if ap_dir[1] < 0:
         ap_dir = -ap_dir
     lx, la = radial[..., 0], radial @ ap_dir
-    s = np.clip(t / L, -0.2, 1.2)
+    s = np.clip(t / L, -0.2, 1.5)
 
     def prof(points):
         xs, ys = zip(*points)
         return np.interp(s, xs, ys)
 
     # half-widths (mm) along the stem: midbrain -> pons bulge -> medulla taper
-    rx = prof([(0, 15), (0.14, 15.5), (0.26, 15), (0.42, 17), (0.58, 15), (0.68, 10.5), (0.85, 8), (1, 6.5)])
-    ra = prof([(0, 12), (0.14, 12), (0.26, 12.5), (0.42, 15.5), (0.58, 13), (0.68, 8.5), (0.85, 7.5), (1, 6.5)])
+    rx = prof([(0, 15), (0.14, 15.5), (0.26, 15), (0.42, 17), (0.58, 15), (0.68, 10.5), (0.85, 8.6), (1, 7), (1.42, 5)])
+    ra = prof([(0, 12), (0.14, 12), (0.26, 12.5), (0.42, 15.5), (0.58, 13), (0.68, 8.8), (0.85, 7.8), (1, 6.5), (1.42, 4.6)])
     # pons bulges forward: shift the centre anteriorly there
     shift = prof([(0, 0), (0.24, 0.5), (0.42, 4.5), (0.6, 1.5), (0.7, 0), (1, 0)])
     field = 1.0 - np.sqrt((lx / rx) ** 2 + ((la - shift) / ra) ** 2)
     # cerebral peduncles: a shallow groove on the front of the midbrain
     groove = np.exp(-(lx / 3.0) ** 2) * np.clip(1 - s / 0.22, 0, 1) * (la > 0) * 0.28
     field -= groove
-    field = np.minimum(field, np.minimum(t / 5.0 + 0.4, (L - t) / 5.0 + 0.4))
+    field = np.minimum(field, np.minimum(t / 5.0 + 0.4, (L * END - t) / 1.5 + 0.2))
     v_mm, f = volume_surface(field, aff, 0.0, sigma=1.0, target=9000, smooth=6)
     verts = to_scene(v_mm)
     normals = smooth_normals(verts, f)

@@ -53,9 +53,9 @@ function free(width: number, height: number) {
   return {
     narrow,
     // share of the view left free by the rail, the panel and the dock, and where its centre is
-    fh: narrow ? 0.94 : Math.max(0.3, (width - 200 - 400) / width),
+    fh: narrow ? 0.94 : Math.max(0.3, (width - 40 - 400) / width),
     fv: narrow ? 0.31 : 0.8,
-    sx: narrow ? 0 : (200 + (width - 400)) / 2 / width - 0.5,
+    sx: narrow ? 0 : (40 + (width - 400)) / 2 / width - 0.5,
     sy: narrow ? 0.225 : 0.012,
     fov: width / height < 0.8 ? 46 : 32,
   };

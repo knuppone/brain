@@ -56,6 +56,8 @@ interface Part {
   prepass?: THREE.Mesh;
   material: THREE.MeshStandardMaterial;
   stem: string;
+  /** an area folded out of sight (insula, Heschl's gyrus): drawn only when asked for */
+  buried?: boolean;
   /** cortex hemispheres only: geometry bookkeeping for picking, explode and anchors */
   ctx?: CortexHemi;
   hemi: 'lh' | 'rh' | 'mid';
@@ -74,9 +76,9 @@ const GREY = new THREE.Color('#8b8f9a');
 const DARK = new THREE.Color('#596072');
 const DIM = new THREE.Color('#6d7282');
 const tmpC = new THREE.Color();
-const TISSUE_CB = new THREE.Color('#cf9c8d');
-const TISSUE_BS = new THREE.Color('#dcc3b4');
-const TISSUE_DEEP = new THREE.Color('#cfa79b');
+const TISSUE_CB = new THREE.Color('#a86a55');
+const TISSUE_BS = new THREE.Color('#d9ab8c');
+const TISSUE_DEEP = new THREE.Color('#b9756b');
 
 /** the Desikan–Killiany names in atlas order: index = region id baked into the cortex mesh */
 const APARC = [
@@ -91,12 +93,8 @@ const APARC = [
 interface CortexHemi {
   /** region id per triangle corner (3 per triangle, non-indexed order) */
   cornerRegion: Uint8Array;
-  basePositions: Float32Array;
-  /** per-triangle explode direction (x,y,z per triangle) */
-  explodeDirs: Float32Array;
   /** per region: centroid, bounding box and a surface anchor (point + outward normal) */
   regions: { box: THREE.Box3; anchor: THREE.Vector3; normal: THREE.Vector3; count: number }[];
-  appliedExplode: number;
 }
 
 export interface Anchor { position: THREE.Vector3; normal: THREE.Vector3 }
@@ -154,6 +152,8 @@ export class BrainModel {
   private parts: Part[] = [];
   private byStem = new Map<string, Part[]>();
   private regionProxy = new Map<string, THREE.BufferGeometry>();
+  /** solid copies of single regions, shown inside a ghosted brain so that far-side areas still read */
+  private solids: { mesh: THREE.Mesh; region: number; hemi: 'lh' | 'rh' }[] = [];
   private glass = glassMaterial();
   /** outline colour of the glass brain per theme (Systems level may tune these) */
   glassDark = '#8fb4ff';
@@ -168,7 +168,6 @@ export class BrainModel {
   private regionArea: (Structure | undefined)[] = [];
   private regionLobe: (Structure | undefined)[] = [];
   private cortexGhost = false;
-  private explodeNow = 0;
   private time = 0;
   private anchorCache = new Map<string, Anchor>();
   private static instance: Promise<BrainModel> | null = null;
@@ -210,13 +209,15 @@ export class BrainModel {
         this.addCortexHemi(mesh, name === 'ctx-lh' ? 'lh' : 'rh');
         continue;
       }
-      const m = /^(ctx|sub|cb|bs)-(?:(lh|rh)-)?(.+)$/.exec(name);
+      const m = /^(bur|sub|cb|bs)-(?:(lh|rh)-)?(.+)$/.exec(name);
       if (!m) continue;
+      const buried = m[1] === 'bur';
+      if (buried) m[1] = 'ctx';
       let stem = `${m[1]}-${m[3]}`;
       let hemi: Part['hemi'] = (m[2] as 'lh' | 'rh') ?? 'mid';
       // the cerebellum is one closed surface split into three patches: always show it whole
       if (m[1] === 'cb') { stem = name; hemi = 'mid'; }
-      const cortex = m[1] === 'ctx';
+      const cortex = false as boolean;
       const area = owner.get(stem);
       const lobe = area?.kind === 'area' ? structureById.get(area.parent!) : undefined;
       const geometry = mesh.geometry;
@@ -226,7 +227,7 @@ export class BrainModel {
       const material = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         vertexColors: cortex && !!geometry.attributes.color,
-        roughness: cortex ? 0.62 : 0.5,
+        roughness: 0.42,
         metalness: 0.0,
         clippingPlanes: [this.clipPlane],
         emissive: new THREE.Color(0xffffff),
@@ -238,7 +239,7 @@ export class BrainModel {
       fresh.name = name;
       const centroid = geometry.boundingBox!.getCenter(new THREE.Vector3());
       const part: Part = {
-        mesh: fresh, material, stem, hemi, cortex, area, lobe, centroid,
+        mesh: fresh, material, stem, hemi, cortex, buried, area, lobe, centroid,
         explodeDir: new THREE.Vector3(),
         targetColor: new THREE.Color(1, 1, 1), targetOpacity: 1, targetEmissive: 0, targetOffset: new THREE.Vector3(),
       };
@@ -276,18 +277,20 @@ export class BrainModel {
       this.group.add(fresh);
     }
 
-    // explode directions: cortex moves by lobe, everything else by its own centroid
+    // "Pull apart" lays the brain out like a dissection tray: the hemispheres slide open and the
+    // deep structures line up between them in the order you would meet them going inwards.
+    const LINEUP: Record<string, [number, number, number]> = {
+      putamen: [6.6, 2.4, 2], pallidum: [6.4, -1.2, 2], amygdala: [5.6, -4.2, 3], hippocampus: [3.2, -4.4, 3],
+      caudate: [3.6, 4, 2], accumbens: [4.6, 1.2, 3], ventricle: [1.2, 6.8, 0], thalamus: [1.8, 2.6, 3], hypothalamus: [1.2, 0.8, 4],
+    };
     for (const p of this.parts) {
       const side = p.hemi === 'lh' ? 1 : p.hemi === 'rh' ? -1 : 0;
-      if (p.ctx) {
-        this.computeCortexExplode(p, side);
-      } else if (p.stem.startsWith('cb')) {
-        p.explodeDir.set(0, -1.6, -2.6);
-      } else if (p.stem.startsWith('bs')) {
-        p.explodeDir.set(0, -2.2 - (p.stem === 'bs-medulla' ? 1.2 : p.stem === 'bs-pons' ? 0.6 : 0), 0.4);
-      } else {
-        p.explodeDir.copy(p.centroid).sub(this.center).multiplyScalar(0.55);
-        p.explodeDir.x += side * 0.5;
+      if (p.ctx || p.buried) p.explodeDir.set(side * 11, 0, 0);
+      else if (p.stem.startsWith('cb')) p.explodeDir.set(0, -1.6, -2);
+      else if (p.stem.startsWith('bs')) p.explodeDir.set(0, -4.4 - (p.stem === 'bs-medulla' ? 2.8 : p.stem === 'bs-pons' ? 1.4 : 0), 1);
+      else {
+        const o = LINEUP[p.stem.replace('sub-', '')] ?? [2, 0, 0];
+        p.explodeDir.set(side * o[0], o[1], o[2]);
       }
     }
     onTheme((light) => {
@@ -383,6 +386,7 @@ export class BrainModel {
       proxy.name = `ctx-${hemi}-${APARC[r]}`;
       proxy.visible = false;
       proxy.raycast = () => {};
+      this.solids.push({ mesh: proxy, region: r, hemi });
       this.group.add(proxy);
       this.regionProxy.set(`${hemi}-${r}`, sub);
     }
@@ -395,7 +399,7 @@ export class BrainModel {
       centroid: geometry.boundingBox!.getCenter(new THREE.Vector3()),
       explodeDir: new THREE.Vector3(),
       targetColor: new THREE.Color(1, 1, 1), targetOpacity: 1, targetEmissive: 0, targetOffset: new THREE.Vector3(),
-      ctx: { cornerRegion, basePositions: positions.slice(), explodeDirs: new Float32Array(tris * 3), regions: info, appliedExplode: 0 },
+      ctx: { cornerRegion, regions: info },
     };
     const cap = new THREE.Mesh(
       geometry,
@@ -414,51 +418,6 @@ export class BrainModel {
     mesh.userData.part = part;
     this.parts.push(part);
     this.group.add(mesh);
-  }
-
-  private computeCortexExplode(p: Part, side: number) {
-    const c = p.ctx!;
-    // each lobe drifts away from the brain's centre along the direction of its own centroid
-    const lobeDir = new Map<Structure, THREE.Vector3>();
-    for (const lobe of LOBES) {
-      const sum = new THREE.Vector3();
-      let n = 0;
-      c.regions.forEach((info, r) => {
-        if (this.regionLobe[r] !== lobe || !info.count) return;
-        sum.addScaledVector(info.box.getCenter(new THREE.Vector3()), info.count);
-        n += info.count;
-      });
-      if (!n) continue;
-      const d = sum.divideScalar(n).sub(this.center).normalize().multiplyScalar(3.4);
-      d.x += side * 2.4;
-      lobeDir.set(lobe, d);
-    }
-    const medial = new THREE.Vector3(side * 1.6, 0, 0);
-    const tris = c.cornerRegion.length / 3;
-    for (let t = 0; t < tris; t++) {
-      const lobe = this.regionLobe[c.cornerRegion[t * 3]];
-      const d = (lobe && lobeDir.get(lobe)) || medial;
-      c.explodeDirs[t * 3] = d.x; c.explodeDirs[t * 3 + 1] = d.y; c.explodeDirs[t * 3 + 2] = d.z;
-    }
-  }
-
-  private applyCortexExplode(p: Part, amount: number) {
-    const c = p.ctx!;
-    if (Math.abs(c.appliedExplode - amount) < 1e-4) return;
-    c.appliedExplode = amount;
-    const attr = p.mesh.geometry.attributes.position as THREE.BufferAttribute;
-    const out = attr.array as Float32Array;
-    const base = c.basePositions, dirs = c.explodeDirs;
-    const tris = dirs.length / 3;
-    for (let t = 0; t < tris; t++) {
-      const dx = dirs[t * 3] * amount, dy = dirs[t * 3 + 1] * amount, dz = dirs[t * 3 + 2] * amount;
-      for (let k = 0; k < 9; k += 3) {
-        const o = t * 9 + k;
-        out[o] = base[o] + dx; out[o + 1] = base[o + 1] + dy; out[o + 2] = base[o + 2] + dz;
-      }
-    }
-    attr.needsUpdate = true;
-    p.mesh.geometry.computeBoundingSphere();
   }
 
   /** atlas region ids (0–35) that make up a cortical structure */
@@ -498,10 +457,20 @@ export class BrainModel {
     if (regions.length) {
       const geos = regions.map((r) => this.regionProxy.get(`${hemi}-${r}`)).filter(Boolean) as THREE.BufferGeometry[];
       const centre = new THREE.Vector3();
+      const p = new THREE.Vector3(), q = new THREE.Vector3();
       let n = 0;
-      for (const g of geos) {
-        const a = g.attributes.position;
-        for (let i = 0; i < a.count; i += 3) { centre.x += a.getX(i); centre.y += a.getY(i); centre.z += a.getZ(i); n++; }
+      // lobes wrap onto the inner face; label them on the outside when they have one
+      for (const outer of [true, false]) {
+        if (n > 40) break;
+        centre.set(0, 0, 0); n = 0;
+        for (const g of geos) {
+          const a = g.attributes.position, nn = g.attributes.normal;
+          for (let i = 0; i < a.count; i += 3) {
+            p.fromBufferAttribute(a, i);
+            if (outer && q.fromBufferAttribute(nn, i).dot(p.clone().sub(this.center).normalize()) < 0.55) continue;
+            centre.add(p); n++;
+          }
+        }
       }
       if (n) {
         centre.divideScalar(n);
@@ -524,11 +493,34 @@ export class BrainModel {
       const box = this.structureBox(id, hemi);
       if (!box.isEmpty()) {
         const c = box.getCenter(new THREE.Vector3());
+        // the cerebellum peeks out from under the cortex: point at the part that shows
+        const cb = this.partsOf(id).filter((p) => p.stem === `cb-${hemi}`);
+        if (cb.length) {
+          const pull = new THREE.Vector3(hemi === 'lh' ? 0.75 : -0.75, -0.35, -0.55), v = new THREE.Vector3();
+          let best = -Infinity;
+          const a = cb[0].mesh.geometry.attributes.position;
+          for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i); const d = v.dot(pull); if (d > best) { best = d; c.copy(v); } }
+        }
         anchor = { position: c, normal: c.clone().sub(this.center).normalize() };
       }
     }
     if (anchor) this.anchorCache.set(key, anchor);
     return anchor;
+  }
+
+  /** how far a structure has moved from its resting place ("Pull apart") */
+  offsetOf(id: string, hemi: 'lh' | 'rh' = 'lh'): THREE.Vector3 {
+    const own = this.partsOf(id);
+    const p = own.find((q) => q.hemi === hemi) ?? own.find((q) => q.hemi === 'mid') ?? this.parts.find((q) => q.ctx && q.hemi === hemi);
+    return p ? p.mesh.position : new THREE.Vector3();
+  }
+
+  /** the lowest point of a structure in its current pose, where a caption can hang */
+  captionOf(id: string, hemi: 'lh' | 'rh'): THREE.Vector3 {
+    const box = this.structureBox(id, hemi);
+    const c = box.getCenter(new THREE.Vector3());
+    c.y = box.min.y;
+    return c.add(this.offsetOf(id, hemi));
   }
 
   /** true when the structure is currently drawn (not hidden, isolated away, or on a hidden hemisphere) */
@@ -626,6 +618,8 @@ export class BrainModel {
     // a deep structure in focus: fade the cortex to a ghost so it can be seen
     const focusDeep = [...focusIds].some((id) => {
       const k = structureById.get(id)?.kind;
+      if (v.highlight.length) return true;
+      if (this.partsOf(id).some((p) => p.buried) && this.regionsOf(id).length === 1) return true;
       return k !== 'lobe' && k !== 'area' && k !== 'fiber';
     });
     const lit = new Set(v.lit.flatMap((id) => this.partsOf(id)));
@@ -660,7 +654,8 @@ export class BrainModel {
       if (inFocus) strength = 1;
       // the cut medial face and the corpus callosum are white matter: always pale
       if (!lobe && !inFocus && !hovered && v.look === 'natural') { tmpC.set('#eadfd2'); strength = 0.78; }
-      const visible = lobe ? shown(lobe) && shown(area) : shown(area);
+      // region 0 is the atlas's blank inner wall: leave it open so the deep structures show from inside
+      const visible = r === 0 ? false : lobe ? shown(lobe) && shown(area) : shown(area);
       const alpha = focusDeep && !inFocus ? 0.16 : 1;
       if (alpha < 1) ghost = true;
       const o = r * 8;
@@ -671,6 +666,20 @@ export class BrainModel {
       T[o + 7] = inFocus || hovered ? 1 : 0;
     }
     this.cortexGhost = ghost;
+    for (const s of this.solids) {
+      const area = this.regionArea[s.region], lobe = this.regionLobe[s.region];
+      const lit = !v.glass && ghost && ((!!area && focusIds.has(area.id)) || (!!lobe && focusIds.has(lobe.id)));
+      s.mesh.visible = lit && (s.hemi === 'lh' ? v.showLeft : v.showRight);
+      if (!s.mesh.visible) continue;
+      if (!s.mesh.userData.ready) {
+        s.mesh.material = new THREE.MeshStandardMaterial({ roughness: 0.45, side: THREE.DoubleSide, clippingPlanes: [this.clipPlane] });
+        s.mesh.userData.ready = true;
+      }
+      const m = s.mesh.material as THREE.MeshStandardMaterial;
+      m.color.set(area!.color);
+      m.emissive.set(area!.color);
+      m.emissiveIntensity = this.light ? 0.05 : 0.18;
+    }
     this.paint.uniforms.uSeam.value = 1;
     if (immediate) this.paintNow.set(T);
 
@@ -705,7 +714,10 @@ export class BrainModel {
           if (hemiVisible) opacity = 1;
         }
         if (hovParts.has(p) && !inFocus) emissive = this.light ? 0.07 : 0.14;
+        // while a scenario plays, everything that is not involved steps back
+        if (v.highlight.length && !inFocus) opacity *= p.stem.startsWith('sub') ? 0.12 : 0.22;
         if (!shown(s)) opacity = 0;
+        if (p.buried && !inFocus && v.isolated !== s?.id && v.isolated !== s?.parent) opacity = 0;
         if (v.glass) {
           if (lit.has(p)) { opacity = 0.95; emissive = this.light ? 0.05 : 0.35; }
           else { opacity *= 0.16; tmpC.lerp(GREY, 0.5); }
@@ -715,7 +727,7 @@ export class BrainModel {
       p.targetColor.copy(tmpC);
       p.targetOpacity = opacity;
       p.targetEmissive = emissive;
-      if (!p.ctx) p.targetOffset.copy(p.explodeDir).multiplyScalar(v.explode);
+      p.targetOffset.copy(p.explodeDir).multiplyScalar(v.explode);
 
       const want = useGlass ? this.glass : p.material;
       if (p.mesh.material !== want) p.mesh.material = want;
@@ -779,13 +791,11 @@ export class BrainModel {
     const pulse = pulsing ? (this.light ? 0.05 : 0.16) * (0.5 + 0.5 * Math.sin(this.time * 4.2)) : 0;
     this.paint.uniforms.uPulse.value += (pulse - this.paint.uniforms.uPulse.value) * Math.min(1, k * 2);
 
-    this.explodeNow += (this.view.explode - this.explodeNow) * k;
-    if (Math.abs(this.view.explode - this.explodeNow) < 0.002) this.explodeNow = this.view.explode;
 
     for (const p of this.parts) {
       const m = p.material;
       if (p.ctx) {
-        this.applyCortexExplode(p, this.explodeNow);
+        p.mesh.position.lerp(p.targetOffset, k);
       } else {
         m.color.lerp(p.targetColor, k);
         m.emissive.copy(m.color);
